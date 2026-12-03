@@ -619,12 +619,14 @@ final class AppModel: ObservableObject {
         focus.score > settings.thresholds.highScoreAbove ? .purple : focus.score < settings.thresholds.lowScoreBelow ? .green : .blue
     }
 
+    /// Tray family: Atha holds things for later. Outline = shadow (watching, hiding nothing),
+    /// filled = active, full = active and holding something, arrow up = paused (letting everything through).
     var menuIcon: String {
         if !healthIssues.isEmpty { return "exclamationmark.triangle.fill" }
         switch settings.effectiveMode() {
-        case .paused: return "bell.slash"
-        case .shadow: return "eye"
-        case .active: return held.isEmpty ? "bell" : "bell.badge"
+        case .paused: return "tray.and.arrow.up"
+        case .shadow: return "tray"
+        case .active: return held.isEmpty ? "tray.fill" : "tray.full.fill"
         }
     }
 }

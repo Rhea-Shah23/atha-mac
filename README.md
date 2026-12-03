@@ -39,8 +39,9 @@ format Atha cannot read) means **show**. A banner that updates in place keeps it
 - **Active:** held banners are closed and kept in the digest.
 - **Paused:** shows everything.
 
-The menu bar icon shows the mode (eye = shadow, bell = active, bell with a slash = paused, warning
-triangle = something is wrong) next to your current state and focus score.
+The menu bar icon is a tray that shows the mode (outline = shadow, filled = active, full = active and
+holding something, arrow up = paused, warning triangle = something is wrong), next to your current state
+and focus score.
 
 ### Focus states
 
