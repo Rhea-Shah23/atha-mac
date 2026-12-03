@@ -87,23 +87,4 @@ public struct DecisionPipeline: Sendable {
         if let s = c.screenSharingReason { return "Screen sharing (\(s)): holding everything not covered by a rule" }
         return nil
     }
-
-    /// One-line digest summary for a group; falls back to a count on any failure.
-    public func summarize(app: String, items: [NotificationItem]) async -> String {
-        let fallback = "\(items.count) notification\(items.count == 1 ? "" : "s") from \(app)"
-        guard let provider, !items.isEmpty else { return fallback }
-        do {
-            let raw = try await withTimeout(15) {
-                try await provider.complete(system: ClassifierPrompt.summarySystem,
-                                            user: ClassifierPrompt.summaryUser(app: app, items: items),
-                                            image: nil, jsonSchema: nil, timeout: 15)
-            }
-            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                .components(separatedBy: "\n").first?
-                .trimmingCharacters(in: CharacterSet(charactersIn: "\"' ")) ?? ""
-            return line.isEmpty ? fallback : String(line.prefix(140))
-        } catch {
-            return fallback
-        }
-    }
 }

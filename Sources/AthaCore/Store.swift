@@ -119,6 +119,16 @@ public final class Store: @unchecked Sendable {
             labeled_at REAL NOT NULL
         );
         """,
+        // 4: digest deliveries (also records checks that found nothing new, so a slot fires once).
+        """
+        CREATE TABLE digest_deliveries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            delivered_at REAL NOT NULL,
+            kind TEXT NOT NULL,
+            item_count INTEGER NOT NULL
+        );
+        ALTER TABLE notifications ADD COLUMN from_iphone INTEGER NOT NULL DEFAULT 0;
+        """,
     ]
 
     public var schemaVersion: Int { (try? queue.sync { try scalarInt("PRAGMA user_version") }) ?? 0 }
@@ -153,9 +163,9 @@ public final class Store: @unchecked Sendable {
             do {
                 try run("""
                 INSERT OR REPLACE INTO notifications (id, banner_id, received_at, source_app, app, title, subtitle, body,
-                    time_sensitive, status) VALUES (?,?,?,?,?,?,?,?,?,?)
+                    time_sensitive, status, from_iphone) VALUES (?,?,?,?,?,?,?,?,?,?,?)
                 """, [n.id.uuidString, n.bannerID, n.receivedAt.timeIntervalSince1970, n.sourceApp, n.app, n.title,
-                      n.subtitle, n.body, n.timeSensitive ? 1 : 0, status.rawValue])
+                      n.subtitle, n.body, n.timeSensitive ? 1 : 0, status.rawValue, n.fromIPhone ? 1 : 0])
                 let ctx = context.flatMap { try? String(decoding: JSONEncoder().encode($0), as: UTF8.self) }
                 try run("""
                 INSERT INTO decisions (notification_id, decided_at, action, importance, reason, source, provider, model,
@@ -226,6 +236,31 @@ public final class Store: @unchecked Sendable {
         }
     }
 
+    public func recordDigest(kind: DigestSchedule.Kind, itemCount: Int, at date: Date = Date()) throws {
+        try queue.sync {
+            try run("INSERT INTO digest_deliveries (delivered_at, kind, item_count) VALUES (?,?,?)",
+                    [date.timeIntervalSince1970, kind.rawValue, itemCount])
+        }
+    }
+
+    public func lastDigest() throws -> Date? {
+        try queue.sync {
+            let v = try scalarDouble("SELECT MAX(delivered_at) FROM digest_deliveries")
+            return v.map { Date(timeIntervalSince1970: $0) }
+        }
+    }
+
+    /// Held notifications received after `date`.
+    public func heldCount(since date: Date) throws -> Int {
+        try queue.sync {
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM notifications WHERE status = 'held' AND received_at > ?", -1, &stmt, nil) == SQLITE_OK else { throw err() }
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_double(stmt, 1, date.timeIntervalSince1970)
+            return sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int64(stmt, 0)) : 0
+        }
+    }
+
     // MARK: reads
 
     public func held() throws -> [StoredDecision] { try decisions(where: "n.status = 'held'", limit: 500) }
@@ -255,7 +290,7 @@ public final class Store: @unchecked Sendable {
             SELECT d.id, n.id, n.banner_id, n.received_at, n.source_app, n.app, n.title, n.subtitle, n.body,
                    n.time_sensitive, n.status, d.decided_at, d.action, d.importance, d.reason, d.source, d.provider,
                    d.model, d.latency_ms, d.context_json, f.rating, d.mode, d.dismissed, d.total_ms,
-                   d.focus_state, d.focus_score, d.threshold, d.related, d.threshold_band
+                   d.focus_state, d.focus_score, d.threshold, d.related, d.threshold_band, n.from_iphone
             FROM decisions d JOIN notifications n ON n.id = d.notification_id
             LEFT JOIN feedback f ON f.decision_id = d.id
             WHERE \(clause) AND d.id = (SELECT MAX(id) FROM decisions WHERE notification_id = n.id)
@@ -271,7 +306,7 @@ public final class Store: @unchecked Sendable {
                                          receivedAt: Date(timeIntervalSince1970: sqlite3_column_double(s, 3)),
                                          sourceApp: text(s, 4), app: text(s, 5), title: text(s, 6), subtitle: text(s, 7),
                                          body: text(s, 8), timeSensitive: sqlite3_column_int(s, 9) != 0,
-                                         bannerID: text(s, 2))
+                                         bannerID: text(s, 2), fromIPhone: optInt(s, 29) == 1)
                 let d = Decision(action: Action(rawValue: text(s, 12)) ?? .show,
                                  importance: sqlite3_column_type(s, 13) == SQLITE_NULL ? nil : Int(sqlite3_column_int(s, 13)),
                                  reason: text(s, 14), source: DecisionSource(rawValue: text(s, 15)) ?? .fallback,
@@ -319,6 +354,14 @@ public final class Store: @unchecked Sendable {
             }
         }
         guard sqlite3_step(stmt) == SQLITE_DONE else { throw err() }
+    }
+
+    private func scalarDouble(_ sql: String) throws -> Double? {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw err() }
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_step(stmt) == SQLITE_ROW, sqlite3_column_type(stmt, 0) != SQLITE_NULL else { return nil }
+        return sqlite3_column_double(stmt, 0)
     }
 
     private func scalarInt(_ sql: String) throws -> Int {

@@ -73,6 +73,7 @@ final class BannerParsingTests: XCTestCase {
         XCTAssertEqual(n.app, "Acme, Inc.")
         XCTAssertEqual(n.title, "Build failed")
         XCTAssertEqual(n.body, "main is red")
+        XCTAssertTrue(n.fromIPhone)
     }
 
     func testTimeSensitiveAlertStack() throws {

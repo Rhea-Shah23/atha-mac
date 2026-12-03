@@ -10,8 +10,7 @@ struct AthaApp: App {
         MenuBarExtra {
             MenuPanel(model: model)
         } label: {
-            Image(systemName: model.menuIcon)
-            Text(model.menuBarText)
+            MenuBarLabel(model: model)
         }
         .menuBarExtraStyle(.window)
         Window("Atha Digest", id: "digest") {
@@ -30,6 +29,24 @@ struct AthaApp: App {
             SettingsView(model: model)
         }
         .windowResizability(.contentSize)
+    }
+}
+
+/// Always on screen, so it doubles as the place where code outside SwiftUI can ask for a window.
+struct MenuBarLabel: View {
+    @ObservedObject var model: AppModel
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: model.menuIcon)
+            Text(model.menuBarText)
+        }
+        .onChange(of: model.windowRequest) { _, id in
+            guard let id else { return }
+            openWindow(id: id)
+            NSApp.activate(ignoringOtherApps: true)
+            model.windowRequest = nil
+        }
     }
 }
 

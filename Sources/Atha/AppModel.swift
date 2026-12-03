@@ -12,18 +12,23 @@ final class AppModel: ObservableObject {
     }
     @Published private(set) var held: [StoredDecision] = []
     @Published private(set) var recent: [StoredDecision] = []
-    @Published private(set) var summaries: [String: String] = [:]
     @Published private(set) var context: ContextSnapshot?
     @Published private(set) var axTrusted = AXIsProcessTrusted()
     @Published private(set) var screenRecordingGranted = ContextDetector.screenRecordingGranted
     @Published var pretendMeeting = false
     @Published var pretendPresenting = false
-    @Published var digestVisible = false { didSet { if digestVisible { refreshSummaries() } } }
+    @Published var digestVisible = false { didSet { if digestVisible { refreshDigestSummary() } } }
 
     @Published private(set) var focus = FocusEstimate.initial()
     @Published private(set) var health = HealthTracker()
     @Published private(set) var now = Date()
     @Published private(set) var reviewRows: [StoredDecision] = []
+    /// Asks the always-present menu bar label to open a window (for code outside SwiftUI views).
+    @Published var windowRequest: String?
+    @Published private(set) var digestSummary: DigestSummary?
+    private var digestSummaryKey = ""
+    private let notificationDelegate = NotificationDelegate()
+    private var lastDigestCheck = Date.distantPast
     var seenApps: [(app: String, count: Int)] { (try? store?.appCounts()) ?? [] }
     @Published var reviewFilter: DecisionFilter = .all { didSet { refreshReview() } }
     @Published var reviewVisible = false { didSet { if reviewVisible { refreshReview() } } }
@@ -34,7 +39,6 @@ final class AppModel: ObservableObject {
     private(set) var sampler: ActivitySampler!
     private let log = AthaLog.shared
     private var provider: ClassifierProvider?
-    private var summaryKeys: [String: String] = [:]
     private var timers: [Timer] = []
     private var warmUpWork: DispatchWorkItem?
     static let settingsKey = "settings.v1"
@@ -62,11 +66,17 @@ final class AppModel: ObservableObject {
                                   provider: { [unowned self] in self.provider })
         sampler.onUpdate = { [weak self] estimate in
             guard let self else { return }
+            if self.focus.state == .meetingOrPresenting, estimate.state != .meetingOrPresenting,
+               self.settings.digest.afterMeetings {
+                self.deliverDigest(.meetingEnd)
+            }
             self.focus = estimate
             self.context = Self.merge(self.sampler.lastContext, estimate: estimate, sample: self.sampler.lastSample,
                                       pretend: (self.pretendMeeting, self.pretendPresenting))
         }
         sampler.start()
+        UNUserNotificationCenter.current().delegate = notificationDelegate
+        notificationDelegate.onOpenDigest = { [weak self] in self?.windowRequest = "digest" }
         DebugHooks.install(model: self)
 
         processor = BannerProcessor(
@@ -204,7 +214,7 @@ final class AppModel: ObservableObject {
         guard let store else { return }
         held = (try? store.held()) ?? []
         recent = (try? store.recent(limit: 150)) ?? []
-        if digestVisible { refreshSummaries() }
+        if digestVisible { refreshDigestSummary() }
         if reviewVisible { refreshReview() }
     }
 
@@ -215,28 +225,7 @@ final class AppModel: ObservableObject {
     /// Right/wrong marks for the Review window. Tapping the same mark again clears it.
     func mark(_ d: StoredDecision, right: Bool) { setFeedback(d, rating: right ? 1 : -1) }
 
-    var heldGroups: [(app: String, items: [StoredDecision])] {
-        Dictionary(grouping: held, by: { $0.notification.app })
-            .map { (app: $0.key, items: $0.value.sorted { $0.notification.receivedAt > $1.notification.receivedAt }) }
-            .sorted { ($0.items.first?.notification.receivedAt ?? .distantPast) > ($1.items.first?.notification.receivedAt ?? .distantPast) }
-    }
-
-    /// One LLM call per group whose contents changed. Only while the digest is open, so summaries
-    /// never compete with live classification for the local model.
-    func refreshSummaries() {
-        let pipeline = DecisionPipeline(settings: settings, provider: provider)
-        for g in heldGroups {
-            let key = g.items.map { $0.notification.id.uuidString }.joined(separator: ",")
-            guard summaryKeys[g.app] != key else { continue }
-            summaryKeys[g.app] = key
-            summaries[g.app] = nil
-            let items = g.items.map(\.notification)
-            Task {
-                let line = await pipeline.summarize(app: g.app, items: items)
-                if self.summaryKeys[g.app] == key { self.summaries[g.app] = line }
-            }
-        }
-    }
+    var digestGroups: [DigestGroup] { DigestBuilder.groups(held) }
 
     func release(_ d: StoredDecision) {
         try? store?.setStatus(notificationID: d.notification.id, .released)
@@ -246,9 +235,7 @@ final class AppModel: ObservableObject {
         refresh()
     }
 
-    func releaseAll(app: String) {
-        releaseMany(held.filter { $0.notification.app == app })
-    }
+    func releaseGroup(_ g: DigestGroup) { releaseMany(g.items) }
 
     /// Menu item and ⌃⌥⌘R: let everything currently held through.
     func releaseAllHeld() {
@@ -283,6 +270,74 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: digest delivery
+
+    private func checkDigestSchedule() {
+        guard let store, let kind = settings.digest.due(now: now, lastDelivery: try? store.lastDigest()) else { return }
+        // Not in the middle of a meeting; the meeting-end delivery or the next check will pick it up.
+        if focus.state == .meetingOrPresenting { return }
+        deliverDigest(kind)
+    }
+
+    /// Posts one notification summarizing what was held since the last delivery. Records the delivery even when
+    /// there is nothing new, so each slot fires once.
+    func deliverDigest(_ kind: DigestSchedule.Kind) {
+        guard let store else { return }
+        let since = (try? store.lastDigest()) ?? .distantPast
+        let newCount = (try? store.heldCount(since: since)) ?? 0
+        try? store.recordDigest(kind: kind, itemCount: newCount)
+        guard newCount > 0 || kind == .manual else {
+            log.debug("digest: \(kind.rawValue) due, nothing new held")
+            return
+        }
+        let all = (try? store.held()) ?? []
+        let fb = DigestSummarizer.fallback(all)
+        let top = DigestBuilder.groups(all).prefix(3).map { "\($0.app) (\($0.thread))" }
+        let title: String
+        switch kind {
+        case .morning: title = "Morning brief: \(all.count) held overnight"
+        case .meetingEnd: title = "Meeting over: \(all.count) held"
+        default: title = "Atha digest: \(all.count) held"
+        }
+        let body = "\(fb.needsDecision.count) may need a decision. " + top.joined(separator: ", ")
+        log.debug("digest: delivered \(kind.rawValue) with \(all.count) held (\(newCount) new)")
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { AthaLog.shared.debug("digest: notification permission not granted"); return }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.categoryIdentifier = "digest"
+            center.add(UNNotificationRequest(identifier: "digest-\(UUID().uuidString)", content: content, trigger: nil))
+        }
+    }
+
+    /// The three-bucket summary for the digest window; one model call per distinct set of held items.
+    func refreshDigestSummary() {
+        let items = held
+        let key = items.map { $0.notification.id.uuidString }.joined(separator: ",")
+        guard key != digestSummaryKey else { return }
+        digestSummaryKey = key
+        digestSummary = DigestSummarizer.fallback(items)
+        let provider = self.provider
+        Task {
+            let s = await DigestSummarizer.summarize(items, provider: provider)
+            if self.digestSummaryKey == key { self.digestSummary = s }
+        }
+    }
+
+    /// Opens the original app for a held item and marks it handled.
+    func openOriginal(_ d: StoredDecision) -> Bool {
+        let ok = AppOpener.open(appNamed: d.notification.app) || AppOpener.open(appNamed: d.notification.sourceApp)
+            || (d.notification.fromIPhone && AppOpener.openIPhoneMirroring())
+        if ok {
+            try? store?.setStatus(notificationID: d.notification.id, .opened)
+            log.debug("digest: opened \(d.notification.app) for id=\(d.notification.id.uuidString.prefix(8))")
+            refresh()
+        }
+        return ok
+    }
+
     // MARK: pause
 
     var pausedUntil: Date? {
@@ -307,6 +362,10 @@ final class AppModel: ObservableObject {
         if let until = settings.pausedUntil, until <= now {
             settings.pausedUntil = nil
             log.debug("pause: timed pause ended")
+        }
+        if now.timeIntervalSince(lastDigestCheck) >= 60 {
+            lastDigestCheck = now
+            checkDigestSchedule()
         }
         if let o = settings.focusOverride, !o.isActive(at: now) {
             settings.focusOverride = nil
@@ -334,7 +393,7 @@ final class AppModel: ObservableObject {
         if old.provider != settings.provider || old.ollamaModel != settings.ollamaModel
             || old.ollamaURL != settings.ollamaURL || old.anthropicModel != settings.anthropicModel {
             provider = Self.makeProvider(settings)
-            summaryKeys = [:]
+            digestSummaryKey = ""
             scheduleWarmUp(delay: 1)
         }
         if old.retentionDays != settings.retentionDays { purge(); refresh() }

@@ -57,3 +57,27 @@ final class LiveCalibrationTests: XCTestCase {
         print("calibration: \(misses) of \(cases.count) outside the expected range")
     }
 }
+
+final class LiveDigestTests: XCTestCase {
+    func testLocalDigestSummary() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["ATHA_LIVE_TESTS"] == "1", "set ATHA_LIVE_TESTS=1")
+        let s = AppSettings()
+        let p = OllamaProvider(baseURL: s.ollamaURL, model: s.ollamaModel)
+        func d(_ app: String, _ title: String, _ body: String, _ imp: Int) -> StoredDecision {
+            StoredDecision(id: 1, notification: NotificationItem(sourceApp: app, app: app, title: title, body: body), status: .held,
+                           decision: Decision(action: .hold, importance: imp, reason: "", source: .classifier), decidedAt: Date(),
+                           context: nil, feedback: nil, mode: .active, dismissed: true, totalMs: 1)
+        }
+        let items = [d("Slack", "Priya", "Can you approve the Q3 budget by 4pm?", 7),
+                     d("Shopping", "", "Flash sale! 40% off sneakers", 1),
+                     d("GitHub", "CI", "Build passed on feature/login", 4),
+                     d("Mail", "Landlord", "Please confirm a time for the plumber tomorrow", 6),
+                     d("Instagram", "", "jordan liked your photo", 1)]
+        let start = Date()
+        let sum = await DigestSummarizer.summarize(items, provider: p)
+        print("digest: fromModel=\(sum.fromModel) \(Int(Date().timeIntervalSince(start) * 1000))ms headline=\(sum.headline)")
+        func names(_ ids: [UUID]) -> [String] { ids.compactMap { id in items.first { $0.notification.id == id }?.notification.app } }
+        print("digest: decide=\(names(sum.needsDecision)) info=\(names(sum.informational)) ignore=\(names(sum.ignore))")
+        XCTAssertTrue(sum.fromModel)
+    }
+}

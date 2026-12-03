@@ -36,6 +36,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var pausedUntil: Date?
     /// Categories that are never held (calendar soon, calls, security codes), with editable app lists.
     public var protection = ProtectionSettings()
+    /// When the digest is delivered.
+    public var digest = DigestSchedule()
     /// App name -> rule. Apps not listed are decided by Atha.
     public var appRules: [String: AppRule] = [:]
     public var vipSenders: [String] = []
@@ -71,6 +73,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         pausedUntil = try? c.decodeIfPresent(Date.self, forKey: .pausedUntil)
         protection = (try? c.decodeIfPresent(ProtectionSettings.self, forKey: .protection)) ?? d.protection
         appRules = (try? c.decodeIfPresent([String: AppRule].self, forKey: .appRules)) ?? d.appRules
+        digest = (try? c.decodeIfPresent(DigestSchedule.self, forKey: .digest)) ?? d.digest
         if let m = try? c.decodeIfPresent(OperatingMode.self, forKey: .mode) {
             mode = m
         } else if let legacy = try? decoder.container(keyedBy: LegacyKeys.self).decodeIfPresent(Bool.self, forKey: .paused), legacy {

@@ -133,12 +133,6 @@ final class DecisionPipelineTests: XCTestCase {
         XCTAssertEqual(mock.lastImage, img)
         XCTAssertTrue(mock.lastUser!.contains("screenshot"))
     }
-
-    func testSummaryFallsBackToCount() async {
-        let p = DecisionPipeline(settings: settings(), provider: MockProvider(.failure(ClassifierError.http(500, ""))))
-        let s = await p.summarize(app: "Mail", items: [promo, promo])
-        XCTAssertEqual(s, "2 notifications from Mail")
-    }
 }
 
 final class RuleEngineTests: XCTestCase {

@@ -86,18 +86,6 @@ public enum ClassifierPrompt {
         ],
         "required": ["action", "importance", "related_to_current_task", "reason"],
     ]
-
-    public static let summarySystem = """
-    Summarize a batch of notifications from one app in ONE short line (max 15 words) a busy person can \
-    skim. No preamble, no quotes, no trailing period needed.
-    """
-
-    public static func summaryUser(app: String, items: [NotificationItem]) -> String {
-        let list = items.prefix(20).map { n in
-            "- " + [n.title, n.subtitle, n.body].filter { !$0.isEmpty }.joined(separator: " / ")
-        }
-        return "App: \(app)\nNotifications:\n" + list.joined(separator: "\n")
-    }
 }
 
 /// Runs `op` with a hard deadline. URLSession timeouts alone do not bound total time.

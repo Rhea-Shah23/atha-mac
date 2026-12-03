@@ -28,12 +28,14 @@ public struct NotificationItem: Codable, Sendable, Equatable, Identifiable {
     public var timeSensitive: Bool
     /// Notification Center's own identifier for the banner (stable across banner and history views).
     public var bannerID: String
+    /// Forwarded from the iPhone by macOS ("…, from iPhone"); the app usually is not on this Mac.
+    public var fromIPhone: Bool
 
     public init(id: UUID = UUID(), receivedAt: Date = Date(), sourceApp: String, app: String, title: String,
-                subtitle: String = "", body: String, timeSensitive: Bool = false, bannerID: String = "") {
+                subtitle: String = "", body: String, timeSensitive: Bool = false, bannerID: String = "", fromIPhone: Bool = false) {
         self.id = id; self.receivedAt = receivedAt; self.sourceApp = sourceApp; self.app = app
         self.title = title; self.subtitle = subtitle; self.body = body
-        self.timeSensitive = timeSensitive; self.bannerID = bannerID
+        self.timeSensitive = timeSensitive; self.bannerID = bannerID; self.fromIPhone = fromIPhone
     }
 
     /// All user-visible text, for rule matching.
@@ -70,4 +72,6 @@ public enum NotificationStatus: String, Codable, Sendable {
     case pending, shown, held, released
     /// Shadow mode decided HOLD but left the banner on screen.
     case wouldHold = "would_hold"
+    /// Opened in its app from the digest.
+    case opened
 }

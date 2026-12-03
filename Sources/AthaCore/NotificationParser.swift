@@ -31,7 +31,7 @@ public enum NotificationParser {
 
         var item = NotificationItem(receivedAt: now, sourceApp: source, app: source, title: title,
                                     subtitle: subtitle, body: body, timeSensitive: timeSensitive,
-                                    bannerID: c.bannerID)
+                                    bannerID: c.bannerID, fromIPhone: c.desc.hasSuffix(", from iPhone"))
         if remapSimulated, source == simulatedSourceApp, !title.isEmpty {
             item.app = title
             item.title = subtitle

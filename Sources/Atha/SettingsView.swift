@@ -35,6 +35,16 @@ struct GeneralSettings: View {
                 Text("Display mirroring, slide shows, and meeting screen-sharing always count as presenting.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section("Digest") {
+                ListField(label: "Deliver at", values: $model.settings.digest.times, prompt: "12:00, 17:00")
+                TextField("Morning brief at", text: Binding(get: { model.settings.digest.morningBrief ?? "" },
+                                                            set: { model.settings.digest.morningBrief = $0.isEmpty ? nil : $0 }),
+                          prompt: Text("08:30 (empty turns it off)"))
+                Toggle("Deliver when a meeting ends", isOn: $model.settings.digest.afterMeetings)
+                Button("Deliver a digest now") { model.deliverDigest(.manual) }.controlSize(.small)
+                Text("24-hour times. A digest is one Atha notification that opens the digest window. Nothing is sent when nothing new is held.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("History") {
                 Stepper("Keep history for \(model.settings.retentionDays) day\(model.settings.retentionDays == 1 ? "" : "s")",
                         value: $model.settings.retentionDays, in: 1...90)

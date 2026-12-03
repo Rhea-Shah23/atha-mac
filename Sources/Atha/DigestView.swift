@@ -6,12 +6,11 @@ struct DigestView: View {
 
     var body: some View {
         TabView {
-            HeldView(model: model).tabItem { Text("Held (\(model.held.count))") }
-            RecentView(model: model).tabItem { Text("All Decisions") }
+            HeldView(model: model).tabItem { Text("Digest (\(model.held.count))") }
             ContextView(model: model).tabItem { Text("Context") }
         }
         .padding(.top, 8)
-        .frame(minWidth: 560, minHeight: 420)
+        .frame(minWidth: 600, minHeight: 460)
         .onAppear { model.digestVisible = true; model.refresh() }
         .onDisappear { model.digestVisible = false }
     }
@@ -19,31 +18,33 @@ struct DigestView: View {
 
 struct HeldView: View {
     @ObservedObject var model: AppModel
+    @State private var notOpened: UUID?
 
     var body: some View {
         if model.held.isEmpty {
             ContentUnavailableView("Nothing held", systemImage: "tray",
-                                   description: Text("Notifications Atha hides will collect here."))
+                                   description: Text(model.settings.effectiveMode() == .shadow
+                                                     ? "Shadow mode never holds anything. Use Review to see what it would have held."
+                                                     : "Notifications Atha holds collect here."))
         } else {
             List {
-                ForEach(model.heldGroups, id: \.app) { group in
+                if let s = model.digestSummary { Section { SummaryCard(model: model, summary: s) } }
+                ForEach(model.digestGroups) { group in
                     Section {
                         ForEach(group.items) { d in
-                            DecisionRow(model: model, d: d, showRelease: true)
+                            DigestRow(model: model, d: d, failedToOpen: notOpened == d.notification.id) {
+                                if !model.openOriginal(d) { notOpened = d.notification.id }
+                            }
                         }
                     } header: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack {
-                                Text(group.app).font(.headline)
-                                Text("\(group.items.count)").foregroundStyle(.secondary)
-                                Spacer()
-                                Button("Release All") { model.releaseAll(app: group.app) }
-                                    .buttonStyle(.link).font(.caption)
-                            }
-                            Text(model.summaries[group.app] ?? "Summarizing…")
-                                .font(.subheadline).foregroundStyle(.secondary).italic()
+                        HStack {
+                            Text(group.app).font(.headline)
+                            Text("· \(group.thread)").foregroundStyle(.secondary).lineLimit(1)
+                            Text("\(group.items.count)").font(.caption).padding(.horizontal, 5)
+                                .background(.quaternary, in: Capsule())
+                            Spacer()
+                            Button("Release") { model.releaseGroup(group) }.buttonStyle(.link).font(.caption)
                         }
-                        .padding(.vertical, 4)
                     }
                 }
             }
@@ -51,59 +52,73 @@ struct HeldView: View {
     }
 }
 
-struct RecentView: View {
+struct SummaryCard: View {
     @ObservedObject var model: AppModel
+    let summary: DigestSummary
 
     var body: some View {
-        if model.recent.isEmpty {
-            ContentUnavailableView("No decisions yet", systemImage: "list.bullet",
-                                   description: Text("Try Simulate Notification in the menu bar."))
-        } else {
-            List(model.recent) { d in DecisionRow(model: model, d: d, showRelease: d.status == .held) }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(summary.headline).font(.callout)
+                Spacer()
+                if !summary.fromModel { Text("by importance").font(.caption2).foregroundStyle(.secondary) }
+            }
+            bucket("Needs a decision", summary.needsDecision, color: .red)
+            bucket("Informational", summary.informational, color: .blue)
+            bucket("Can ignore", summary.ignore, color: .secondary)
         }
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder private func bucket(_ title: String, _ ids: [UUID], color: Color) -> some View {
+        if !ids.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(title) (\(ids.count))").font(.caption.bold()).foregroundStyle(color)
+                ForEach(ids.prefix(5), id: \.self) { id in
+                    if let d = model.held.first(where: { $0.notification.id == id }) {
+                        Text("• \(d.notification.app): \(headline(d.notification))").font(.caption).lineLimit(1)
+                    }
+                }
+                if ids.count > 5 { Text("and \(ids.count - 5) more").font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+    }
+
+    private func headline(_ n: NotificationItem) -> String {
+        [n.title, n.body].filter { !$0.isEmpty }.joined(separator: " — ")
     }
 }
 
-struct DecisionRow: View {
+struct DigestRow: View {
     @ObservedObject var model: AppModel
     let d: StoredDecision
-    let showRelease: Bool
+    let failedToOpen: Bool
+    let open: () -> Void
 
     var body: some View {
         let n = d.notification
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
-                DecisionBadge(d: d)
-                Text(n.app).font(.caption).foregroundStyle(.secondary)
-                if !n.title.isEmpty { Text(n.title).bold().lineLimit(1) }
+                if let i = d.decision.importance {
+                    Text("\(i)").font(.caption.monospacedDigit().bold()).frame(width: 18)
+                        .padding(.vertical, 1).background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
+                }
+                if !n.subtitle.isEmpty { Text(n.subtitle).bold().lineLimit(1) }
                 Spacer()
                 Text(n.receivedAt, style: .time).font(.caption).foregroundStyle(.secondary)
             }
-            if !n.subtitle.isEmpty { Text(n.subtitle).font(.callout) }
             Text(n.body).lineLimit(3).font(.callout)
             HStack(alignment: .firstTextBaseline) {
-                Text(why).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                Text(d.decision.reason).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 Spacer()
-                if showRelease { Button("Release") { model.release(d) }.controlSize(.small) }
-                Button { model.setFeedback(d, rating: 1) } label: {
-                    Image(systemName: d.feedback == 1 ? "hand.thumbsup.fill" : "hand.thumbsup")
-                }
-                .buttonStyle(.borderless).help("Good decision")
-                Button { model.setFeedback(d, rating: -1) } label: {
-                    Image(systemName: d.feedback == -1 ? "hand.thumbsdown.fill" : "hand.thumbsdown")
-                }
-                .buttonStyle(.borderless).help("Wrong decision")
+                if failedToOpen { Text("App not found on this Mac").font(.caption).foregroundStyle(.orange) }
+                Button(n.fromIPhone ? "Open on iPhone" : "Open \(n.app)", action: open).controlSize(.small)
+                    .help(n.fromIPhone ? "Forwarded from your iPhone; opens iPhone Mirroring" : "Open \(n.app)")
+                Button("Release") { model.release(d) }.controlSize(.small)
+                MarkButtons(model: model, d: d)
             }
         }
         .padding(.vertical, 3)
-    }
-
-    private var why: String {
-        var s = "Why: \(d.decision.reason)"
-        if let i = d.decision.importance { s += " · importance \(i)" }
-        s += " · \(d.decision.source.rawValue)"
-        if d.decision.latencyMs > 0 { s += " · \(d.decision.latencyMs) ms" }
-        return s
     }
 }
 
@@ -113,7 +128,7 @@ struct ContextView: View {
     var body: some View {
         Form {
             if let c = model.context {
-                LabeledContent("Mode", value: c.mode.rawValue.capitalized + (c.overridden ? " (Debug override)" : ""))
+                LabeledContent("State", value: "\(model.focus.state.label) · \(String(format: "%.2f", model.focus.score))")
                 LabeledContent("Frontmost app", value: c.frontmostApp ?? "–")
                 LabeledContent("Meeting", value: c.meetingApp ?? "none detected")
                 LabeledContent("Screen sharing", value: c.screenSharingReason ?? "none detected")
@@ -126,7 +141,6 @@ struct ContextView: View {
                 LabeledContent("Accessibility", value: model.axTrusted ? "Granted" : "Not granted")
                 LabeledContent("Screen Recording", value: model.screenRecordingGranted ? "Granted" : "Not granted (only needed for screenshots)")
             }
-            Button("Refresh") { model.refreshContext() }
         }
         .formStyle(.grouped)
     }
