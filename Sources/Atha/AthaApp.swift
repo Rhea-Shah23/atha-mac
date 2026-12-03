@@ -1,0 +1,80 @@
+import AppKit
+import AthaCore
+import SwiftUI
+
+@main
+struct AthaApp: App {
+    @StateObject private var model = AppModel()
+
+    var body: some Scene {
+        MenuBarExtra {
+            MenuContent(model: model)
+        } label: {
+            Image(systemName: model.menuIcon)
+            if !model.held.isEmpty { Text("\(model.held.count)") }
+        }
+        Window("Atha Digest", id: "digest") {
+            DigestView(model: model)
+        }
+        .defaultSize(width: 680, height: 600)
+        Window("Atha Settings", id: "settings") {
+            SettingsView(model: model)
+        }
+        .windowResizability(.contentSize)
+    }
+}
+
+struct MenuContent: View {
+    @ObservedObject var model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        if !model.axTrusted {
+            Button("Grant Accessibility Permission…") { model.openPrivacyPane("Privacy_Accessibility") }
+            Divider()
+        }
+        Text(model.statusLine)
+        Text("Classifier: \(model.providerLine)")
+        Divider()
+        Button("Open Digest (\(model.held.count) held)") { show("digest") }
+            .keyboardShortcut("d")
+        Toggle("Pause Atha", isOn: $model.settings.paused)
+        Menu("Simulate Notification") {
+            ForEach(Simulator.lowImportance) { s in Button(s.label) { Simulator.fire(s) } }
+            Button(Simulator.normalDM.label) { Simulator.fire(Simulator.normalDM) }
+            Button(Simulator.urgent.label) { Simulator.fire(Simulator.urgent) }
+            if let vip = firstVIP {
+                Button(Simulator.vip(vip).label) { Simulator.fire(Simulator.vip(vip)) }
+            } else {
+                Button("VIP sender (add a VIP in Settings first)") {}.disabled(true)
+            }
+            Divider()
+            Button("Demo sequence: low, urgent\(firstVIP == nil ? "" : ", VIP"), low") {
+                var seq = [Simulator.lowImportance[0], Simulator.urgent]
+                if let vip = firstVIP { seq.append(Simulator.vip(vip)) }
+                seq.append(Simulator.lowImportance[1])
+                Simulator.fireSequence(seq)
+            }
+        }
+        Menu("Debug") {
+            Toggle("Pretend a Meeting Is Active", isOn: $model.pretendMeeting)
+            Toggle("Pretend I'm Presenting", isOn: $model.pretendPresenting)
+            Divider()
+            Button("Open Log Folder") { NSWorkspace.shared.open(AthaLog.shared.directory) }
+        }
+        Divider()
+        Button("Settings…") { show("settings") }
+            .keyboardShortcut(",")
+        Button("Quit Atha") { NSApp.terminate(nil) }
+            .keyboardShortcut("q")
+    }
+
+    private var firstVIP: String? {
+        model.settings.vipSenders.map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
+    }
+
+    private func show(_ id: String) {
+        openWindow(id: id)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}
