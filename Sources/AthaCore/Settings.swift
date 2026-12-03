@@ -24,6 +24,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var screenshotsEnabled: Bool = false
     /// Screenshots never go to a remote provider unless this is also on.
     public var allowScreenshotsToRemote: Bool = false
+    /// Timed pause ("Pause for 1 hour"); the mode is paused until this time.
+    public var pausedUntil: Date?
+    /// Categories that are never held (calendar soon, calls, security codes), with editable app lists.
+    public var protection = ProtectionSettings()
     public var vipSenders: [String] = []
     public var keywords: [String] = ["urgent", "on-call"]
     public var retentionDays: Int = 7
@@ -50,6 +54,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         vipSenders = (try? c.decodeIfPresent([String].self, forKey: .vipSenders)) ?? d.vipSenders
         keywords = (try? c.decodeIfPresent([String].self, forKey: .keywords)) ?? d.keywords
         retentionDays = (try? c.decodeIfPresent(Int.self, forKey: .retentionDays)) ?? d.retentionDays
+        pausedUntil = try? c.decodeIfPresent(Date.self, forKey: .pausedUntil)
+        protection = (try? c.decodeIfPresent(ProtectionSettings.self, forKey: .protection)) ?? d.protection
         if let m = try? c.decodeIfPresent(OperatingMode.self, forKey: .mode) {
             mode = m
         } else if let legacy = try? decoder.container(keyedBy: LegacyKeys.self).decodeIfPresent(Bool.self, forKey: .paused), legacy {
@@ -65,7 +71,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
     private enum LegacyKeys: String, CodingKey { case paused }
 
     /// The mode actually in force.
-    public func effectiveMode(now: Date = Date()) -> OperatingMode { mode }
+    public func effectiveMode(now: Date = Date()) -> OperatingMode {
+        if let until = pausedUntil, until > now { return .paused }
+        return mode
+    }
+
+    /// Hard limit from banner detection to a decision. Past it, the banner is shown.
+    public static let decisionDeadline: TimeInterval = 2.0
 
     /// Whether a screenshot may be captured and sent for the current provider.
     public var screenshotAllowed: Bool {

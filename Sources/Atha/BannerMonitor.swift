@@ -10,6 +10,8 @@ final class BannerMonitor {
     nonisolated static let ncBundleID = "com.apple.notificationcenterui"
 
     var onBanner: ((BannerCandidate) -> Void)?
+    /// Whether the last attempt to read Notification Center's windows worked. Feeds the health warning.
+    var onReadResult: ((Bool) -> Void)?
     private(set) var isRunning = false
 
     private var ncPid: pid_t = 0
@@ -18,6 +20,7 @@ final class BannerMonitor {
     private var pollTimer: Timer?
     private var seen: [String: Date] = [:]
     private var panelWasOpen = false
+    private var launchObserverAdded = false
     private let log = AthaLog.shared
 
     func start() {
@@ -25,6 +28,7 @@ final class BannerMonitor {
         guard AXIsProcessTrusted() else { log.debug("monitor: not starting, Accessibility not granted"); return }
         guard let nc = NSRunningApplication.runningApplications(withBundleIdentifier: Self.ncBundleID).first else {
             log.debug("monitor: notificationcenterui not running; retrying in 2s")
+            onReadResult?(false)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.start() }
             return
         }
@@ -54,15 +58,19 @@ final class BannerMonitor {
             MainActor.assumeIsolated { self?.scan() }
         }
         // Restart if Notification Center relaunches (new pid).
+        if !launchObserverAdded { launchObserverAdded = true; addLaunchObserver() }
+        isRunning = true
+        log.debug("monitor: started on notificationcenterui pid \(ncPid)")
+        scan()
+    }
+
+    private func addLaunchObserver() {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil,
                                                           queue: .main) { [weak self] note in
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             guard app?.bundleIdentifier == Self.ncBundleID else { return }
             MainActor.assumeIsolated { self?.restart() }
         }
-        isRunning = true
-        log.debug("monitor: started on notificationcenterui pid \(ncPid)")
-        scan()
     }
 
     func stop() {
@@ -77,7 +85,13 @@ final class BannerMonitor {
 
     private func scan() {
         guard let app = appElement else { return }
-        let windows = (Self.attr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []
+        var raw: AnyObject?
+        let err = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &raw)
+        // .noValue / .attributeUnsupported just mean "no windows right now"; anything else means we can't read NC.
+        let readable = err == .success || err == .noValue || err == .attributeUnsupported
+        onReadResult?(readable)
+        if err == .invalidUIElement { restart(); return }
+        let windows = (raw as? [AXUIElement]) ?? []
         // Cheap pre-filter: widget windows never hold notifications; only walk Notification Center windows.
         let ncWindows = windows.filter { Self.str($0, kAXSubroleAttribute) == "AXSystemDialog" || Self.str($0, kAXTitleAttribute) == "Notification Center" }
         if ncWindows.isEmpty { panelWasOpen = false; return }

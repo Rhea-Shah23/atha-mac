@@ -1,8 +1,8 @@
 import Foundation
 
-/// SHOW/HOLD decision, in the order the spec requires:
+/// SHOW/HOLD decision, in this order:
 ///   0. paused            -> SHOW
-///   1. always-show rules -> SHOW (beats everything below)
+///   1. protected (security codes, calls, calendar soon), VIPs, keywords -> SHOW (beats everything below)
 ///   2. fast path         -> HOLD when presenting / screen sharing (and in meetings, if enabled); no LLM call
 ///   3. LLM classifier    -> its validated answer; any failure -> SHOW
 public struct DecisionPipeline: Sendable {
@@ -23,6 +23,9 @@ public struct DecisionPipeline: Sendable {
 
         if settings.effectiveMode() == .paused {
             return Decision(action: .show, reason: "Atha is paused", source: .paused, latencyMs: ms())
+        }
+        if let reason = ProtectionRules.protectedReason(n, settings.protection) {
+            return Decision(action: .show, importance: 10, reason: reason, source: .rule, latencyMs: ms())
         }
         let rules = RuleEngine(vipSenders: settings.vipSenders, keywords: settings.keywords)
         if let reason = rules.alwaysShowReason(for: n) {

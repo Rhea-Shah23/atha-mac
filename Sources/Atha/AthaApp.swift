@@ -33,8 +33,13 @@ struct MenuContent: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        if !model.axTrusted {
-            Button("Grant Accessibility Permission…") { model.openPrivacyPane("Privacy_Accessibility") }
+        let issues = model.healthIssues
+        if !issues.isEmpty {
+            ForEach(issues) { issue in
+                Button("⚠️ \(issue.title)") { model.acknowledgeIssue(issue) }
+                Text(issue.detail)
+            }
+            Text(issues.contains { $0.kind == .accessibility } ? "Click the warning to open Settings." : "Click a warning to clear it.")
             Divider()
         }
         Text(model.statusLine)
@@ -46,6 +51,16 @@ struct MenuContent: View {
             Text("Paused: show everything").tag(OperatingMode.paused)
         }
         .pickerStyle(.inline)
+        Divider()
+        if let until = model.pausedUntil {
+            Button("Resume Now (paused until \(until.formatted(date: .omitted, time: .shortened)))  \(HotKeys.pauseDisplay)") {
+                model.togglePauseOneHour()
+            }
+        } else {
+            Button("Pause for 1 Hour  \(HotKeys.pauseDisplay)") { model.togglePauseOneHour() }
+        }
+        Button("Release All Held (\(model.held.count))  \(HotKeys.releaseDisplay)") { model.releaseAllHeld() }
+            .disabled(model.held.isEmpty)
         Divider()
         Button("Review Decisions…") { show("review") }
             .keyboardShortcut("r")

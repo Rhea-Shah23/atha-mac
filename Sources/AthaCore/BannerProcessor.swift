@@ -28,6 +28,11 @@ public final class BannerProcessor {
 
     public private(set) var processedCount = 0
     public private(set) var unrecognizedCount = 0
+    /// Health events: unrecognized format, and the result of every dismissal attempt.
+    public var onUnrecognized: (() -> Void)?
+    public var onDismissResult: ((Bool) -> Void)?
+    /// Overridable for tests.
+    public var deadline: TimeInterval = AppSettings.decisionDeadline
 
     public init(store: Store?, log: AthaLog? = AthaLog.shared, settings: @escaping () -> AppSettings,
                 provider: @escaping () -> ClassifierProvider?, context: @escaping @Sendable () async -> ContextSnapshot,
@@ -40,6 +45,7 @@ public final class BannerProcessor {
     public func process(_ c: BannerCandidate, detectedAt: Date = Date()) async -> Outcome? {
         guard let item = NotificationParser.parse(c, now: detectedAt, remapSimulated: remapSimulated) else {
             unrecognizedCount += 1
+            onUnrecognized?()
             // Structure only, never text.
             log?.debug("detect: UNRECOGNIZED banner format, leaving it visible. subrole=\(c.subrole) fields=\(c.labeled.keys.sorted()) unlabeled=\(c.unlabeled.count) desc_chars=\(c.desc.count)")
             return nil
@@ -50,11 +56,26 @@ public final class BannerProcessor {
         let settings = self.settings()
         let mode = settings.effectiveMode(now: detectedAt)
         let pipeline = DecisionPipeline(settings: settings, provider: provider())
-        let ctx = await context()
-        let decision = await pipeline.decide(item, context: ctx, screenshot: screenshot)
+        // Context and decision share one hard deadline; anything slower is shown.
+        let contextFn = context, screenshotFn = screenshot
+        let ctx: ContextSnapshot
+        let decision: Decision
+        do {
+            (ctx, decision) = try await withTimeout(deadline) {
+                let ctx = await contextFn()
+                return (ctx, await pipeline.decide(item, context: ctx, screenshot: screenshotFn))
+            }
+        } catch {
+            ctx = ContextSnapshot()
+            decision = Decision(action: .show, reason: "No decision within \(String(format: "%.1f", deadline))s; showing by default",
+                                source: .fallback, latencyMs: Int(deadline * 1000))
+        }
 
         var dismissed: Bool?
-        if decision.action == .hold && mode == .active { dismissed = dismiss(c) }
+        if decision.action == .hold && mode == .active {
+            dismissed = c.closeAction == nil ? false : dismiss(c)
+            onDismissResult?(dismissed!)
+        }
         let total = Int(Date().timeIntervalSince(detectedAt) * 1000)
         processedCount += 1
 

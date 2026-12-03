@@ -75,6 +75,16 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Never hold") {
+                Toggle("Security and verification codes, sign-in alerts", isOn: $model.settings.protection.securityCodes)
+                Toggle("Phone and FaceTime calls", isOn: $model.settings.protection.calls)
+                appList("Call apps", $model.settings.protection.callApps).disabled(!model.settings.protection.calls)
+                Toggle("Calendar events starting soon", isOn: $model.settings.protection.calendarSoon)
+                appList("Calendar apps", $model.settings.protection.calendarApps).disabled(!model.settings.protection.calendarSoon)
+                Text("These, VIPs and keywords are always shown, even while presenting. Apps are matched by the name shown on the banner.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
             Section("Always show (one per line)") {
                 VStack(alignment: .leading) {
                     Text("VIP senders").font(.caption)
@@ -112,6 +122,12 @@ struct SettingsView: View {
         if Keychain.hasStoredKey { return "Using the key stored in Keychain." }
         if ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"]?.isEmpty == false { return "Using ANTHROPIC_API_KEY from the environment." }
         return "No key configured."
+    }
+
+    private func appList(_ label: String, _ binding: Binding<[String]>) -> some View {
+        TextField(label, text: Binding(
+            get: { binding.wrappedValue.joined(separator: ", ") },
+            set: { binding.wrappedValue = $0.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }))
     }
 
     private func lines(_ s: String) -> [String] {

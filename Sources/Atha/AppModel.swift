@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import ApplicationServices
 import AthaCore
 import SwiftUI
@@ -19,6 +20,8 @@ final class AppModel: ObservableObject {
     @Published var pretendPresenting = false
     @Published var digestVisible = false { didSet { if digestVisible { refreshSummaries() } } }
 
+    @Published private(set) var health = HealthTracker()
+    @Published private(set) var now = Date()
     @Published private(set) var reviewRows: [StoredDecision] = []
     @Published var reviewFilter: DecisionFilter = .all { didSet { refreshReview() } }
     @Published var reviewVisible = false { didSet { if reviewVisible { refreshReview() } } }
@@ -64,6 +67,16 @@ final class AppModel: ObservableObject {
             dismiss: { [unowned self] c in self.monitor.dismiss(c) })
         processor.screenshot = { await ContextDetector.captureFrontmostWindow() }
         processor.remapSimulated = DevMode.isOn
+        processor.onUnrecognized = { [weak self] in self?.health.recordUnrecognized() }
+        processor.onDismissResult = { [weak self] ok in
+            self?.health.recordDismiss(success: ok)
+            if !ok { self?.log.debug("health: dismissal failed") }
+        }
+        monitor.onReadResult = { [weak self] ok in
+            guard let self, (self.health.readFailingSince == nil) != ok else { return }
+            self.health.recordRead(ok: ok)
+            self.log.debug("health: Notification Center \(ok ? "readable again" : "unreadable")")
+        }
         processor.onOutcome = { [weak self] o in
             self?.context = o.context
             self?.refresh()
@@ -82,8 +95,16 @@ final class AppModel: ObservableObject {
             MainActor.assumeIsolated { self?.checkPermissions() }
         })
         timers.append(Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refreshContext() }
+            MainActor.assumeIsolated { self?.refreshContext(); self?.tick() }
         })
+        HotKeys.shared.register([
+            .init(keyCode: UInt32(kVK_ANSI_P), modifiers: HotKeys.modifiers, display: HotKeys.pauseDisplay) { [weak self] in
+                self?.togglePauseOneHour()
+            },
+            .init(keyCode: UInt32(kVK_ANSI_R), modifiers: HotKeys.modifiers, display: HotKeys.releaseDisplay) { [weak self] in
+                self?.releaseAllHeld()
+            },
+        ])
         timers.append(Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.purge() }
         })
@@ -168,6 +189,33 @@ final class AppModel: ObservableObject {
         try? store?.setStatus(notificationID: d.notification.id, .released)
         log.debug("release: \(d.notification.app) id=\(d.notification.id.uuidString.prefix(8))")
         let n = d.notification
+        deliver(id: n.id.uuidString, title: n.title.isEmpty ? n.app : "\(n.app): \(n.title)", subtitle: n.subtitle, body: n.body)
+        refresh()
+    }
+
+    func releaseAll(app: String) {
+        releaseMany(held.filter { $0.notification.app == app })
+    }
+
+    /// Menu item and ⌃⌥⌘R: let everything currently held through.
+    func releaseAllHeld() {
+        let all = (try? store?.held()) ?? held
+        log.debug("release: all \(all.count) held")
+        releaseMany(all)
+    }
+
+    /// Re-delivers up to 3 individually; more than that become one summary so you are not flooded.
+    private func releaseMany(_ items: [StoredDecision]) {
+        guard !items.isEmpty else { return }
+        if items.count <= 3 { items.forEach(release); return }
+        for d in items { try? store?.setStatus(notificationID: d.notification.id, .released) }
+        let apps = Dictionary(grouping: items, by: \.notification.app).map { "\($0.key) (\($0.value.count))" }.sorted()
+        deliver(id: UUID().uuidString, title: "Released \(items.count) held notifications",
+                subtitle: "", body: apps.joined(separator: ", "))
+        refresh()
+    }
+
+    private func deliver(id: String, title: String, subtitle: String, body: String) {
         let center = UNUserNotificationCenter.current()
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
             guard granted else {
@@ -175,16 +223,38 @@ final class AppModel: ObservableObject {
                 return
             }
             let content = UNMutableNotificationContent()
-            content.title = n.title.isEmpty ? n.app : "\(n.app): \(n.title)"
-            content.subtitle = n.subtitle
-            content.body = n.body
-            center.add(UNNotificationRequest(identifier: n.id.uuidString, content: content, trigger: nil))
+            content.title = title
+            content.subtitle = subtitle
+            content.body = body
+            center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
         }
-        refresh()
     }
 
-    func releaseAll(app: String) {
-        for d in held where d.notification.app == app { release(d) }
+    // MARK: pause
+
+    var pausedUntil: Date? {
+        guard let until = settings.pausedUntil, until > now else { return nil }
+        return until
+    }
+
+    /// Menu item and ⌃⌥⌘P: pause for an hour, or resume if a timed pause is running.
+    func togglePauseOneHour() {
+        if pausedUntil != nil {
+            settings.pausedUntil = nil
+            log.debug("pause: resumed early")
+        } else {
+            settings.pausedUntil = Date().addingTimeInterval(3600)
+            log.debug("pause: paused for 1 hour")
+        }
+        now = Date()
+    }
+
+    private func tick() {
+        now = Date()
+        if let until = settings.pausedUntil, until <= now {
+            settings.pausedUntil = nil
+            log.debug("pause: timed pause ended")
+        }
     }
 
     func setFeedback(_ d: StoredDecision, rating: Int) {
@@ -245,6 +315,7 @@ final class AppModel: ObservableObject {
 
     private func checkPermissions() {
         let trusted = AXIsProcessTrusted()
+        if health.accessibilityGranted != trusted { health.accessibilityGranted = trusted }
         if trusted != axTrusted {
             axTrusted = trusted
             log.debug("permissions: Accessibility \(trusted ? "granted" : "revoked")")
@@ -276,8 +347,19 @@ final class AppModel: ObservableObject {
         settings.provider == .ollama ? "Local · \(settings.ollamaModel)" : "Anthropic · \(settings.anthropicModel)"
     }
 
+    var healthIssues: [HealthIssue] { health.issues(now: now) }
+
+    func acknowledgeIssue(_ issue: HealthIssue) {
+        switch issue.kind {
+        case .unknownFormat: health.clearUnrecognized()
+        case .dismissFailing: health.recordDismiss(success: true)
+        case .accessibility: openPrivacyPane("Privacy_Accessibility")
+        case .notificationCenterUnreadable: break
+        }
+    }
+
     var menuIcon: String {
-        if !axTrusted { return "exclamationmark.triangle" }
+        if !healthIssues.isEmpty { return "exclamationmark.triangle.fill" }
         switch settings.effectiveMode() {
         case .paused: return "bell.slash"
         case .shadow: return "eye"
