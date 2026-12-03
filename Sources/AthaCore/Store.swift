@@ -135,6 +135,14 @@ public final class Store: @unchecked Sendable {
         ALTER TABLE feedback ADD COLUMN focus_state TEXT;
         ALTER TABLE feedback ADD COLUMN focus_score REAL;
         """,
+        // 6: per-day aggregates (counts and timings, no content) so stats outlive the retention window.
+        """
+        CREATE TABLE daily_stats (
+            day TEXT PRIMARY KEY,
+            json TEXT NOT NULL,
+            updated_at REAL NOT NULL
+        );
+        """,
     ]
 
     public var schemaVersion: Int { (try? queue.sync { try scalarInt("PRAGMA user_version") }) ?? 0 }
@@ -216,7 +224,11 @@ public final class Store: @unchecked Sendable {
     /// Deletes notifications (and their decisions and feedback) older than `days`.
     @discardableResult
     public func purge(olderThanDays days: Int, now: Date = Date()) throws -> Int {
-        try queue.sync {
+        // Keep the per-day aggregates for everything about to be deleted.
+        try refreshDailyStats(from: now.addingTimeInterval(-Double(days + 2) * 86_400), to: now)
+        return try queue.sync {
+            try run("DELETE FROM domain_labels WHERE labeled_at < ?",
+                    [now.addingTimeInterval(-Double(DomainLabeler.cacheDays) * 86_400).timeIntervalSince1970])
             try run("DELETE FROM notifications WHERE received_at < ?",
                     [now.addingTimeInterval(-Double(days) * 86_400).timeIntervalSince1970])
             return Int(sqlite3_changes(db))
@@ -267,6 +279,38 @@ public final class Store: @unchecked Sendable {
             defer { sqlite3_finalize(stmt) }
             sqlite3_bind_double(stmt, 1, date.timeIntervalSince1970)
             return sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int64(stmt, 0)) : 0
+        }
+    }
+
+    /// Every decision (latest per notification) received in [from, to).
+    public func decisions(from: Date, to: Date) throws -> [StoredDecision] {
+        try decisions(where: "n.received_at >= \(from.timeIntervalSince1970) AND n.received_at < \(to.timeIntervalSince1970)", limit: 100_000)
+    }
+
+    /// Recomputes the daily aggregates for the days touched by [from, to) and saves them.
+    public func refreshDailyStats(from: Date, to: Date, calendar: Calendar = .current) throws {
+        let days = StatsBuilder.daily(try decisions(from: from, to: to), calendar: calendar)
+        try queue.sync {
+            for d in days {
+                let json = String(decoding: try JSONEncoder().encode(d.summary), as: UTF8.self)
+                try run("INSERT OR REPLACE INTO daily_stats (day, json, updated_at) VALUES (?,?,?)",
+                        [d.day, json, Date().timeIntervalSince1970])
+            }
+        }
+    }
+
+    public func dailyStats() throws -> [DailyStats] {
+        try queue.sync {
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "SELECT day, json FROM daily_stats ORDER BY day", -1, &stmt, nil) == SQLITE_OK else { throw err() }
+            defer { sqlite3_finalize(stmt) }
+            var out: [DailyStats] = []
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                if let s = try? JSONDecoder().decode(StatsSummary.self, from: Data(text(stmt!, 1).utf8)) {
+                    out.append(DailyStats(day: text(stmt!, 0), summary: s))
+                }
+            }
+            return out
         }
     }
 

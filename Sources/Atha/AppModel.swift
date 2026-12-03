@@ -173,7 +173,7 @@ final class AppModel: ObservableObject {
             },
         ])
         timers.append(Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.purge() }
+            MainActor.assumeIsolated { self?.refreshStats(); self?.purge() }
         })
         // Keep the local model resident (Ollama keep_alive is 1h) so decisions stay fast.
         timers.append(Timer.scheduledTimer(withTimeInterval: 1800, repeats: true) { [weak self] _ in
@@ -455,6 +455,16 @@ final class AppModel: ObservableObject {
         log.debug("feedback: decision \(d.id) \(d.decision.action.rawValue) \(d.notification.app) -> \(newValue.map(String.init) ?? "cleared")")
         refresh()
         refreshLearning()
+    }
+
+    func refreshStats() {
+        try? store?.refreshDailyStats(from: Date().addingTimeInterval(-2 * 86_400), to: Date().addingTimeInterval(60))
+    }
+
+    func weekStats(endingDaysAgo: Int = 0) -> [DailyStats] {
+        refreshStats()
+        let end = Calendar.current.date(byAdding: .day, value: -endingDaysAgo, to: Date())!
+        return StatsBuilder.week(ending: end, from: (try? store?.dailyStats()) ?? [])
     }
 
     private func purge() {

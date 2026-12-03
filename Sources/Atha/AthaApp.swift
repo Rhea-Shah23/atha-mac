@@ -27,6 +27,10 @@ struct AthaApp: App {
             SignalsView(model: model)
         }
         .defaultSize(width: 900, height: 640)
+        Window("Atha Stats", id: "stats") {
+            StatsView(model: model)
+        }
+        .defaultSize(width: 820, height: 640)
         Window("Welcome to Atha", id: "onboarding") {
             OnboardingView(checker: model.setup)
         }
@@ -117,6 +121,7 @@ struct MenuPanel: View {
             row("Review decisions…", icon: "checklist") { show("review") }
             row("Digest (\(model.held.count) held)…", icon: "tray.full") { show("digest") }
             row("Signals…", icon: "waveform.path.ecg") { show("signals") }
+            row("Weekly stats…", icon: "chart.bar") { show("stats") }
             row("Settings…", icon: "gearshape") { show("settings") }
             if DevMode.isOn { DeveloperMenu(model: model) }
             Divider()
