@@ -81,3 +81,27 @@ final class LiveDigestTests: XCTestCase {
         XCTAssertTrue(sum.fromModel)
     }
 }
+
+final class LiveFewShotTests: XCTestCase {
+    func testExamplesShiftTheLocalModel() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["ATHA_LIVE_TESTS"] == "1", "set ATHA_LIVE_TESTS=1")
+        let s = AppSettings()
+        let p = OllamaProvider(baseURL: s.ollamaURL, model: s.ollamaModel)
+        var ctx = ContextSnapshot(frontmostApp: "Xcode"); ctx.focusState = .deepFocus; ctx.focusScore = 0.8
+        let n = NotificationItem(sourceApp: "Mail", app: "Mail", title: "Stratechery", subtitle: "Daily Update", body: "Apple's AI strategy and the App Store")
+        func ex(_ body: String, mark: Int) -> StoredDecision {
+            StoredDecision(id: Int64.random(in: 1...999), notification: NotificationItem(sourceApp: "Mail", app: "Mail", title: "Stratechery", subtitle: "Daily Update", body: body),
+                           status: .wouldHold, decision: Decision(action: .hold, importance: 3, reason: "newsletter", source: .classifier,
+                                                                  focusState: .deepFocus, focusScore: 0.8, threshold: 8, thresholdBand: .high),
+                           decidedAt: Date(), context: nil, feedback: mark, mode: .shadow, dismissed: nil, totalMs: 1)
+        }
+        let shots = [ex("The Nvidia earnings call", mark: -1), ex("Microsoft and OpenAI", mark: -1)]
+        var plain: [Int] = [], withShots: [Int] = [], ms: [Int] = []
+        for _ in 0..<3 {
+            plain.append(await DecisionPipeline(settings: s, provider: p).decide(n, context: ctx).importance ?? -1)
+            let d = await DecisionPipeline(settings: s, provider: p).decide(n, context: ctx, examples: shots)
+            withShots.append(d.importance ?? -1); ms.append(d.latencyMs)
+        }
+        print("fewshot: without examples \(plain), with 2 'wrong hold' examples \(withShots), latency \(ms) ms")
+    }
+}

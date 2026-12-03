@@ -129,6 +129,12 @@ public final class Store: @unchecked Sendable {
         );
         ALTER TABLE notifications ADD COLUMN from_iphone INTEGER NOT NULL DEFAULT 0;
         """,
+        // 5: learning from feedback. Which examples a decision used; state and score at the time of each mark.
+        """
+        ALTER TABLE decisions ADD COLUMN example_ids TEXT;
+        ALTER TABLE feedback ADD COLUMN focus_state TEXT;
+        ALTER TABLE feedback ADD COLUMN focus_score REAL;
+        """,
     ]
 
     public var schemaVersion: Int { (try? queue.sync { try scalarInt("PRAGMA user_version") }) ?? 0 }
@@ -169,12 +175,13 @@ public final class Store: @unchecked Sendable {
                 let ctx = context.flatMap { try? String(decoding: JSONEncoder().encode($0), as: UTF8.self) }
                 try run("""
                 INSERT INTO decisions (notification_id, decided_at, action, importance, reason, source, provider, model,
-                    latency_ms, context_json, mode, dismissed, total_ms, focus_state, focus_score, threshold, related, threshold_band)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    latency_ms, context_json, mode, dismissed, total_ms, focus_state, focus_score, threshold, related, threshold_band, example_ids)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """, [n.id.uuidString, date.timeIntervalSince1970, d.action.rawValue, d.importance, d.reason,
                       d.source.rawValue, d.provider, d.model, d.latencyMs, ctx, mode.rawValue,
                       dismissed.map { $0 ? 1 : 0 }, totalMs, d.focusState?.rawValue, d.focusScore, d.threshold,
-                      d.related ? 1 : 0, d.thresholdBand?.rawValue])
+                      d.related ? 1 : 0, d.thresholdBand?.rawValue,
+                      d.exampleIDs.isEmpty ? nil : d.exampleIDs.map(String.init).joined(separator: ",")])
                 let id = sqlite3_last_insert_rowid(db)
                 try execLocked("COMMIT")
                 return id
@@ -192,12 +199,14 @@ public final class Store: @unchecked Sendable {
         }
     }
 
-    /// Store a thumbs up (+1) or down (-1); nil clears it. Storage only, no learning yet.
+    /// Store a right (+1) or wrong (-1) mark with the state and score the decision was made in; nil clears it.
     public func setFeedback(decisionID: Int64, rating: Int?, at date: Date = Date()) throws {
         try queue.sync {
             if let rating {
-                try run("INSERT OR REPLACE INTO feedback (decision_id, rating, created_at) VALUES (?,?,?)",
-                        [decisionID, rating, date.timeIntervalSince1970])
+                try run("""
+                INSERT OR REPLACE INTO feedback (decision_id, rating, created_at, focus_state, focus_score)
+                SELECT ?, ?, ?, focus_state, focus_score FROM decisions WHERE id = ?
+                """, [decisionID, rating, date.timeIntervalSince1970, decisionID])
             } else {
                 try run("DELETE FROM feedback WHERE decision_id = ?", [decisionID])
             }
@@ -268,6 +277,24 @@ public final class Store: @unchecked Sendable {
     public func decisions(_ filter: DecisionFilter, limit: Int = 500) throws -> [StoredDecision] {
         try decisions(where: filter.sql, limit: limit)
     }
+    /// Decisions the user marked, newest first.
+    public func reviewed(limit: Int = 300) throws -> [StoredDecision] { try decisions(where: "f.rating IS NOT NULL", limit: limit) }
+    public func decisions(ids: [Int64]) throws -> [StoredDecision] {
+        guard !ids.isEmpty else { return [] }
+        return try decisions(where: "d.id IN (\(ids.map(String.init).joined(separator: ",")))", limit: ids.count, latestOnly: false)
+    }
+    /// State and score stored with a mark (nil if unmarked).
+    public func feedbackContext(decisionID: Int64) throws -> (state: FocusState?, score: Double?)? {
+        try queue.sync {
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "SELECT focus_state, focus_score FROM feedback WHERE decision_id = ?", -1, &stmt, nil) == SQLITE_OK else { throw err() }
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_int64(stmt, 1, decisionID)
+            guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+            return (optText(stmt!, 0).flatMap(FocusState.init(rawValue:)),
+                    sqlite3_column_type(stmt, 1) == SQLITE_NULL ? nil : sqlite3_column_double(stmt, 1))
+        }
+    }
     /// Apps seen in the retention window, most frequent first, with counts.
     public func appCounts() throws -> [(app: String, count: Int)] {
         try queue.sync {
@@ -284,16 +311,16 @@ public final class Store: @unchecked Sendable {
         try queue.sync { try scalarInt("SELECT COUNT(*) FROM notifications WHERE status = 'held'") }
     }
 
-    private func decisions(where clause: String, limit: Int) throws -> [StoredDecision] {
+    private func decisions(where clause: String, limit: Int, latestOnly: Bool = true) throws -> [StoredDecision] {
         try queue.sync {
             let sql = """
             SELECT d.id, n.id, n.banner_id, n.received_at, n.source_app, n.app, n.title, n.subtitle, n.body,
                    n.time_sensitive, n.status, d.decided_at, d.action, d.importance, d.reason, d.source, d.provider,
                    d.model, d.latency_ms, d.context_json, f.rating, d.mode, d.dismissed, d.total_ms,
-                   d.focus_state, d.focus_score, d.threshold, d.related, d.threshold_band, n.from_iphone
+                   d.focus_state, d.focus_score, d.threshold, d.related, d.threshold_band, n.from_iphone, d.example_ids
             FROM decisions d JOIN notifications n ON n.id = d.notification_id
             LEFT JOIN feedback f ON f.decision_id = d.id
-            WHERE \(clause) AND d.id = (SELECT MAX(id) FROM decisions WHERE notification_id = n.id)
+            WHERE \(clause)\(latestOnly ? " AND d.id = (SELECT MAX(id) FROM decisions WHERE notification_id = n.id)" : "")
             ORDER BY d.decided_at DESC LIMIT \(limit)
             """
             var stmt: OpaquePointer?
@@ -307,7 +334,7 @@ public final class Store: @unchecked Sendable {
                                          sourceApp: text(s, 4), app: text(s, 5), title: text(s, 6), subtitle: text(s, 7),
                                          body: text(s, 8), timeSensitive: sqlite3_column_int(s, 9) != 0,
                                          bannerID: text(s, 2), fromIPhone: optInt(s, 29) == 1)
-                let d = Decision(action: Action(rawValue: text(s, 12)) ?? .show,
+                var d = Decision(action: Action(rawValue: text(s, 12)) ?? .show,
                                  importance: sqlite3_column_type(s, 13) == SQLITE_NULL ? nil : Int(sqlite3_column_int(s, 13)),
                                  reason: text(s, 14), source: DecisionSource(rawValue: text(s, 15)) ?? .fallback,
                                  provider: optText(s, 16), model: optText(s, 17), latencyMs: Int(sqlite3_column_int(s, 18)),
@@ -316,6 +343,7 @@ public final class Store: @unchecked Sendable {
                                  threshold: optInt(s, 26),
                                  thresholdBand: optText(s, 28).flatMap(Thresholds.Band.init(rawValue:)),
                                  related: optInt(s, 27) == 1)
+                d.exampleIDs = (optText(s, 30) ?? "").split(separator: ",").compactMap { Int64($0) }
                 let ctx = optText(s, 19).flatMap { try? JSONDecoder().decode(ContextSnapshot.self, from: Data($0.utf8)) }
                 out.append(StoredDecision(id: sqlite3_column_int64(s, 0), notification: n,
                                           status: NotificationStatus(rawValue: text(s, 10)) ?? .shown, decision: d,

@@ -57,6 +57,8 @@ public struct Decision: Codable, Sendable, Equatable {
     public var thresholdBand: Thresholds.Band?
     /// The classifier said the notification relates to the current task (importance got a +1 boost).
     public var related: Bool
+    /// Reviewed decisions (by id) given to the classifier as few-shot examples.
+    public var exampleIDs: [Int64] = []
 
     public init(action: Action, importance: Int? = nil, reason: String, source: DecisionSource,
                 provider: String? = nil, model: String? = nil, latencyMs: Int = 0, focusState: FocusState? = nil,

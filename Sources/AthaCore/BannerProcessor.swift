@@ -23,6 +23,8 @@ public final class BannerProcessor {
     public var dismiss: (BannerCandidate) -> Bool
     public var remapSimulated: Bool = false
     public var onOutcome: ((Outcome) -> Void)?
+    /// Few-shot examples for a notification (the user's reviewed decisions).
+    public var examples: ((NotificationItem, FocusState?) -> [StoredDecision])?
     let store: Store?
     let log: AthaLog?
 
@@ -61,6 +63,7 @@ public final class BannerProcessor {
         let pipeline = DecisionPipeline(settings: settings, provider: provider())
         // Context and decision share one hard deadline; anything slower is shown.
         let contextFn = context, screenshotFn = screenshot
+        let examplesFn = examples
         var ctx: ContextSnapshot
         var decision: Decision
         recentDecisions = recentDecisions.filter { detectedAt.timeIntervalSince($0.value.at) < Self.updateWindow }
@@ -74,7 +77,8 @@ public final class BannerProcessor {
             do {
                 (ctx, decision) = try await withTimeout(deadline) {
                     let ctx = await contextFn()
-                    return (ctx, await pipeline.decide(item, context: ctx, screenshot: screenshotFn))
+                    let shots = await MainActor.run { examplesFn?(item, ctx.focusState) ?? [] }
+                    return (ctx, await pipeline.decide(item, context: ctx, screenshot: screenshotFn, examples: shots))
                 }
             } catch {
                 ctx = ContextSnapshot()

@@ -28,6 +28,19 @@ struct ReviewView: View {
                 Text(summary).font(.caption).foregroundStyle(.secondary)
             }
             .padding(8)
+            ForEach(model.suggestions) { s in
+                HStack {
+                    Image(systemName: "lightbulb").foregroundStyle(.yellow)
+                    Text(s.message)
+                    Text("(\(s.marks) reviewed)").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Apply") { model.apply(s) }
+                    Button("Not now") { model.dismiss(s) }
+                }
+                .padding(8)
+                .background(.yellow.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+                .padding(.horizontal, 8)
+            }
             HSplitView {
                 table.frame(minWidth: 620)
                 detail.frame(minWidth: 260, idealWidth: 300)
@@ -101,6 +114,22 @@ struct ReviewView: View {
                     LabeledContent("Pipeline", value: "\(d.decision.latencyMs) ms")
                     if let t = d.totalMs { LabeledContent("Detect → done", value: "\(t) ms") }
                     if let dis = d.dismissed { LabeledContent("Dismissed", value: dis ? "yes" : "failed") }
+                    if d.feedback != nil, let mc = model.markContext(d), let st = mc.state {
+                        LabeledContent("Marked in", value: "\(st.label)\(mc.score.map { String(format: " %.2f", $0) } ?? "")")
+                    }
+                    let shots = model.examples(for: d)
+                    if !shots.isEmpty {
+                        Divider()
+                        Text("Examples used (\(shots.count))").font(.headline)
+                        ForEach(shots) { e in
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("\(e.notification.app): \([e.notification.title, e.notification.body].filter { !$0.isEmpty }.joined(separator: " — "))")
+                                    .font(.caption).lineLimit(2)
+                                Text("Atha \(e.decision.action == .show ? "showed" : "held") it · you said \(e.feedback == 1 ? "right" : "wrong")")
+                                    .font(.caption2).foregroundStyle(e.feedback == 1 ? .green : .red)
+                            }
+                        }
+                    }
                     Divider()
                     Text("Context").font(.headline)
                     if let c = d.context {

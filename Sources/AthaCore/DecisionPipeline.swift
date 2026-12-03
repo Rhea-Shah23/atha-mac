@@ -20,7 +20,7 @@ public struct DecisionPipeline: Sendable {
     /// `screenshot` is called only when the classifier stage runs and screenshots are allowed,
     /// so rule and fast-path decisions never pay for a capture.
     public func decide(_ n: NotificationItem, context: ContextSnapshot,
-                       screenshot: (@Sendable () async -> Data?)? = nil) async -> Decision {
+                       screenshot: (@Sendable () async -> Data?)? = nil, examples: [StoredDecision] = []) async -> Decision {
         let start = Date()
         func ms() -> Int { Int(Date().timeIntervalSince(start) * 1000) }
         let (threshold, band) = settings.thresholds.threshold(state: context.focusState, score: context.focusScore)
@@ -59,10 +59,13 @@ public struct DecisionPipeline: Sendable {
         let image = settings.screenshotAllowed ? await screenshot?() : nil
         var ctx = context
         ctx.hasScreenshot = image != nil
-        let user = ClassifierPrompt.user(for: n, context: ctx, threshold: threshold)
+        var user = ClassifierPrompt.user(for: n, context: ctx, threshold: threshold)
+        if let section = FeedbackExamples.promptSection(examples) { user = section + "\n\n" + user }
+        let exampleIDs = examples.map(\.id)
+        let prompt = user
         do {
             let raw = try await withTimeout(settings.classifierTimeout) {
-                try await provider.complete(system: ClassifierPrompt.system, user: user, image: image,
+                try await provider.complete(system: ClassifierPrompt.system, user: prompt, image: image,
                                             jsonSchema: ClassifierPrompt.schema, timeout: settings.classifierTimeout)
             }
             do {
@@ -71,8 +74,10 @@ public struct DecisionPipeline: Sendable {
                 let action: Action = effective >= threshold ? .show : .hold
                 let state = context.focusState?.rawValue ?? "unknown state"
                 let comparison = "importance \(effective)\(out.related ? " incl. +1 related" : "") \(action == .show ? "≥" : "<") \(threshold) in \(state)"
-                return make(action, importance: effective, "\(out.reason) (\(comparison))", .classifier,
-                            provider: provider, related: out.related)
+                var d = make(action, importance: effective, "\(out.reason) (\(comparison))", .classifier,
+                             provider: provider, related: out.related)
+                d.exampleIDs = exampleIDs
+                return d
             } catch {
                 return make(.show, "Classifier output rejected (\(error)); showing by default. Raw: \(raw.prefix(120))",
                             .fallback, provider: provider)

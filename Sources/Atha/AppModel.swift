@@ -26,6 +26,14 @@ final class AppModel: ObservableObject {
     /// Asks the always-present menu bar label to open a window (for code outside SwiftUI views).
     @Published var windowRequest: String?
     @Published private(set) var digestSummary: DigestSummary?
+    /// Reviewed decisions, for few-shot examples and threshold suggestions.
+    @Published private(set) var reviewed: [StoredDecision] = []
+    @Published private(set) var suggestions: [ThresholdSuggestion] = []
+    /// Band -> wrong-mark count when the user dismissed its suggestion; it returns only after more marks.
+    private var dismissedSuggestions: [String: Int] {
+        get { UserDefaults.standard.dictionary(forKey: "dismissedSuggestions") as? [String: Int] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: "dismissedSuggestions") }
+    }
     private var digestSummaryKey = ""
     private let notificationDelegate = NotificationDelegate()
     private var lastDigestCheck = Date.distantPast
@@ -60,6 +68,7 @@ final class AppModel: ObservableObject {
         provider = Self.makeProvider(settings)
         purge()
         refresh()
+        refreshLearning()
         scheduleWarmUp(delay: 0)
 
         sampler = ActivitySampler(store: store, settings: { [unowned self] in self.settings },
@@ -91,6 +100,9 @@ final class AppModel: ObservableObject {
             },
             dismiss: { [unowned self] c in self.monitor.dismiss(c) })
         processor.screenshot = { await ContextDetector.captureFrontmostWindow() }
+        processor.examples = { [weak self] n, state in
+            FeedbackExamples.select(for: n, state: state, from: self?.reviewed ?? [])
+        }
         processor.remapSimulated = DevMode.isOn
         processor.onUnrecognized = { [weak self] in self?.health.recordUnrecognized() }
         processor.onDismissResult = { [weak self] ok in
@@ -220,6 +232,35 @@ final class AppModel: ObservableObject {
 
     func refreshReview() {
         reviewRows = (try? store?.decisions(reviewFilter, limit: 1000)) ?? []
+    }
+
+    func refreshLearning() {
+        reviewed = (try? store?.reviewed()) ?? []
+        let dismissed = dismissedSuggestions
+        suggestions = ThresholdAdvisor.suggestions(from: reviewed, thresholds: settings.thresholds).filter { s in
+            guard let atDismiss = dismissed[s.band.rawValue] else { return true }
+            return s.wrongHolds + s.wrongShows >= atDismiss + 3
+        }
+    }
+
+    /// Applies a suggested threshold. Only ever called from the user's click.
+    func apply(_ s: ThresholdSuggestion) {
+        settings.thresholds.set(s.band, s.suggested)
+        log.debug("thresholds: user applied suggestion \(s.band.rawValue) \(s.current) -> \(s.suggested)")
+        refreshLearning()
+    }
+
+    func dismiss(_ s: ThresholdSuggestion) {
+        dismissedSuggestions[s.band.rawValue] = s.wrongHolds + s.wrongShows
+        refreshLearning()
+    }
+
+    func examples(for d: StoredDecision) -> [StoredDecision] {
+        (try? store?.decisions(ids: d.decision.exampleIDs)) ?? []
+    }
+
+    func markContext(_ d: StoredDecision) -> (state: AthaCore.FocusState?, score: Double?)? {
+        try? store?.feedbackContext(decisionID: d.id)
     }
 
     /// Right/wrong marks for the Review window. Tapping the same mark again clears it.
@@ -378,6 +419,7 @@ final class AppModel: ObservableObject {
         try? store?.setFeedback(decisionID: d.id, rating: newValue)
         log.debug("feedback: decision \(d.id) \(d.decision.action.rawValue) \(d.notification.app) -> \(newValue.map(String.init) ?? "cleared")")
         refresh()
+        refreshLearning()
     }
 
     private func purge() {
