@@ -20,6 +20,7 @@ final class AppModel: ObservableObject {
     @Published var pretendPresenting = false
     @Published var digestVisible = false { didSet { if digestVisible { refreshSummaries() } } }
 
+    @Published private(set) var focus = FocusEstimate.initial()
     @Published private(set) var health = HealthTracker()
     @Published private(set) var now = Date()
     @Published private(set) var reviewRows: [StoredDecision] = []
@@ -29,6 +30,7 @@ final class AppModel: ObservableObject {
     let store: Store?
     private let monitor = BannerMonitor()
     private var processor: BannerProcessor!
+    private(set) var sampler: ActivitySampler!
     private let log = AthaLog.shared
     private var provider: ClassifierProvider?
     private var summaryKeys: [String: String] = [:]
@@ -55,14 +57,26 @@ final class AppModel: ObservableObject {
         refresh()
         scheduleWarmUp(delay: 0)
 
+        sampler = ActivitySampler(store: store, settings: { [unowned self] in self.settings },
+                                  provider: { [unowned self] in self.provider })
+        sampler.onUpdate = { [weak self] estimate in
+            guard let self else { return }
+            self.focus = estimate
+            self.context = Self.merge(self.sampler.lastContext, estimate: estimate, sample: self.sampler.lastSample,
+                                      pretend: (self.pretendMeeting, self.pretendPresenting))
+        }
+        sampler.start()
+        DebugHooks.install(model: self)
+
         processor = BannerProcessor(
             store: store,
             settings: { [unowned self] in self.settings },
             provider: { [unowned self] in self.provider },
             context: { [weak self] in
                 guard let me = self else { return ContextSnapshot() }
-                let (settings, pretend) = await me.contextInputs()
-                return await Task.detached { Self.currentContext(settings: settings, pretend: pretend, logSignals: true) }.value
+                let (settings, pretend, estimate, sample) = await me.contextInputs()
+                let fresh = await Task.detached { Self.currentContext(settings: settings, pretend: (false, false), logSignals: true) }.value
+                return Self.merge(fresh, estimate: estimate, sample: sample, pretend: pretend)
             },
             dismiss: { [unowned self] c in self.monitor.dismiss(c) })
         processor.screenshot = { await ContextDetector.captureFrontmostWindow() }
@@ -95,7 +109,7 @@ final class AppModel: ObservableObject {
             MainActor.assumeIsolated { self?.checkPermissions() }
         })
         timers.append(Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refreshContext(); self?.tick() }
+            MainActor.assumeIsolated { self?.tick() }
         })
         HotKeys.shared.register([
             .init(keyCode: UInt32(kVK_ANSI_P), modifiers: HotKeys.modifiers, display: HotKeys.pauseDisplay) { [weak self] in
@@ -112,13 +126,50 @@ final class AppModel: ObservableObject {
         timers.append(Timer.scheduledTimer(withTimeInterval: 1800, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.scheduleWarmUp(delay: 0) }
         })
-        refreshContext()
     }
 
     // MARK: pipeline
 
-    private func contextInputs() -> (AppSettings, (meeting: Bool, presenting: Bool)) {
-        (settings, (pretendMeeting, pretendPresenting))
+    private func contextInputs() -> (AppSettings, (meeting: Bool, presenting: Bool), FocusEstimate, ActivitySample?) {
+        (settings, (pretendMeeting, pretendPresenting), focus, sampler.lastSample)
+    }
+
+    /// Fresh meeting/presenting context for this banner plus the focus engine's current estimate.
+    /// Only categories and a non-private domain go in; never URLs or titles.
+    nonisolated static func merge(_ base: ContextSnapshot, estimate: FocusEstimate, sample: ActivitySample?,
+                                  pretend: (meeting: Bool, presenting: Bool)) -> ContextSnapshot {
+        var c = base
+        c.focusState = estimate.state
+        c.focusScore = (estimate.score * 100).rounded() / 100
+        c.appCategory = sample?.appCategory
+        c.tabCategory = sample?.privateWindow == true ? nil : sample?.tabCategory
+        c.tabDomain = sample?.privateWindow == true ? nil : sample?.tabDomain
+        c.macFocusOn = sample?.macFocusOn
+        if pretend.meeting {
+            c.meetingApp = c.meetingApp ?? "Simulated meeting (Debug menu)"
+            c.focusState = .meetingOrPresenting; c.overridden = true
+        }
+        if pretend.presenting, c.presentingReason == nil {
+            c.presentingReason = "simulated presenting (Debug menu)"; c.overridden = true
+        }
+        return c
+    }
+
+    // MARK: focus overrides
+
+    func setOverride(_ kind: FocusOverride.Kind, minutes: Int) {
+        settings.focusOverride = FocusOverride(kind: kind, until: Date().addingTimeInterval(Double(minutes) * 60))
+        log.debug("override: \(kind.rawValue) for \(minutes) min")
+    }
+
+    func clearOverride() {
+        settings.focusOverride = nil
+        log.debug("override: cleared")
+    }
+
+    var activeOverride: FocusOverride? {
+        guard let o = settings.focusOverride, o.isActive(at: now) else { return nil }
+        return o
     }
 
     nonisolated static func currentContext(settings: AppSettings, pretend: (meeting: Bool, presenting: Bool),
@@ -137,12 +188,8 @@ final class AppModel: ObservableObject {
     }
 
     func refreshContext() {
-        let settings = self.settings
-        let pretend = (meeting: pretendMeeting, presenting: pretendPresenting)
-        Task {
-            let ctx = await Task.detached { Self.currentContext(settings: settings, pretend: pretend) }.value
-            if ctx != self.context { self.context = ctx }
-        }
+        context = Self.merge(sampler.lastContext, estimate: focus, sample: sampler.lastSample,
+                             pretend: (pretendMeeting, pretendPresenting))
     }
 
     // MARK: digest
@@ -255,6 +302,10 @@ final class AppModel: ObservableObject {
             settings.pausedUntil = nil
             log.debug("pause: timed pause ended")
         }
+        if let o = settings.focusOverride, !o.isActive(at: now) {
+            settings.focusOverride = nil
+            log.debug("override: expired")
+        }
     }
 
     func setFeedback(_ d: StoredDecision, rating: Int) {
@@ -356,6 +407,45 @@ final class AppModel: ObservableObject {
         case .accessibility: openPrivacyPane("Privacy_Accessibility")
         case .notificationCenterUnreadable: break
         }
+    }
+
+    var modeExplanation: String {
+        switch settings.effectiveMode() {
+        case .shadow: return "Shadow: deciding and logging every banner, hiding nothing."
+        case .active: return "Active: held banners are hidden and kept in the digest."
+        case .paused: return pausedUntil != nil ? "Paused for now: everything shows." : "Paused: everything shows."
+        }
+    }
+
+    /// Short text next to the menu bar icon: state and score.
+    var menuBarText: String {
+        let short: String
+        switch focus.state {
+        case .deepFocus: short = "Focus"
+        case .meetingOrPresenting: short = "Meeting"
+        case .communicating: short = "Chat"
+        case .leisure: short = "Free"
+        case .idle: short = "Idle"
+        case .neutral: short = ""
+        }
+        let score = String(format: "%.2f", focus.score).replacingOccurrences(of: "0.", with: ".")
+        let held = settings.effectiveMode() == .active && !held.isEmpty ? " · \(held.count)" : ""
+        return (short.isEmpty ? score : "\(short) \(score)") + held
+    }
+
+    var stateIcon: String {
+        switch focus.state {
+        case .deepFocus: return "brain.head.profile"
+        case .meetingOrPresenting: return "video.fill"
+        case .communicating: return "bubble.left.and.bubble.right"
+        case .leisure: return "cup.and.saucer"
+        case .idle: return "moon.zzz"
+        case .neutral: return "circle.dashed"
+        }
+    }
+
+    var stateColor: Color {
+        focus.score > settings.thresholds.highScoreAbove ? .purple : focus.score < settings.thresholds.lowScoreBelow ? .green : .blue
     }
 
     var menuIcon: String {

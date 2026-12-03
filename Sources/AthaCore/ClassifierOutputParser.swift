@@ -4,6 +4,8 @@ public struct ClassifierOutput: Equatable, Sendable {
     public var action: Action
     public var importance: Int
     public var reason: String
+    /// Optional field; anything other than JSON true counts as false.
+    public var related: Bool = false
 }
 
 public enum ClassifierParseError: Error, Equatable, CustomStringConvertible {
@@ -21,7 +23,8 @@ public enum ClassifierParseError: Error, Equatable, CustomStringConvertible {
 }
 
 /// Validates the classifier's reply against
-/// `{"action": "show"|"hold", "importance": 0-10, "reason": "<one sentence>"}`.
+/// `{"action": "show"|"hold", "importance": 0-10, "reason": "<one sentence>"}` plus the optional
+/// `"related_to_current_task": bool`.
 /// Anything that does not validate throws, and the pipeline then defaults to SHOW.
 public enum ClassifierOutputParser {
     public static func parse(_ raw: String) throws -> ClassifierOutput {
@@ -45,7 +48,8 @@ public enum ClassifierOutputParser {
         guard let reason = (reasonRaw as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty
         else { throw ClassifierParseError.invalidField("reason") }
 
-        return ClassifierOutput(action: action, importance: num.intValue, reason: String(reason.prefix(300)))
+        let related = (obj["related_to_current_task"] as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false
+        return ClassifierOutput(action: action, importance: num.intValue, reason: String(reason.prefix(300)), related: related)
     }
 
     /// Small models sometimes wrap JSON in ``` fences despite instructions; that is the only leniency.

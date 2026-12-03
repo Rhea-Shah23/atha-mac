@@ -1,34 +1,65 @@
+import AppKit
 import AthaCore
 import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var model: AppModel
-    @State private var apiKey = ""
-    @State private var keyStatus = ""
-    @State private var vipText = ""
-    @State private var keywordText = ""
-    @State private var testResult = ""
-    @State private var testing = false
 
     var body: some View {
+        TabView {
+            GeneralSettings(model: model).tabItem { Label("General", systemImage: "gearshape") }
+            ClassifierSettings(model: model).tabItem { Label("Classifier", systemImage: "cpu") }
+            RulesSettings(model: model).tabItem { Label("Rules", systemImage: "checkmark.shield") }
+            ActivitySettingsView(model: model).tabItem { Label("Activity", systemImage: "waveform.path.ecg") }
+            ThresholdSettings(model: model).tabItem { Label("Thresholds", systemImage: "slider.horizontal.3") }
+        }
+        .frame(width: 620, height: 640)
+    }
+}
+
+// MARK: General
+
+struct GeneralSettings: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
         Form {
-            Section("General") {
+            Section("Mode") {
                 Picker("Mode", selection: $model.settings.mode) {
                     ForEach(OperatingMode.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
                 Text("Shadow decides and logs every banner but never hides one. Use it to calibrate in the Review window before switching to Active.")
                     .font(.caption).foregroundStyle(.secondary)
-                Toggle("Hold everything during meetings", isOn: $model.settings.holdDuringMeetings)
+            }
+            Section("Presenting") {
                 Toggle("Treat an external display as presenting", isOn: $model.settings.externalDisplayMeansPresenting)
                 Text("Display mirroring, slide shows, and meeting screen-sharing always count as presenting.")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("History") {
                 Stepper("Keep history for \(model.settings.retentionDays) day\(model.settings.retentionDays == 1 ? "" : "s")",
                         value: $model.settings.retentionDays, in: 1...90)
-                Stepper(String(format: "Classifier timeout: %.1f s (then SHOW)", model.settings.classifierTimeout),
-                        value: $model.settings.classifierTimeout, in: 0.5...10, step: 0.5)
             }
+            Section("Hotkeys") {
+                LabeledContent("Pause for 1 hour / resume", value: HotKeys.pauseDisplay)
+                LabeledContent("Release all held", value: HotKeys.releaseDisplay)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
 
-            Section("Classifier") {
+// MARK: Classifier
+
+struct ClassifierSettings: View {
+    @ObservedObject var model: AppModel
+    @State private var apiKey = ""
+    @State private var keyStatus = ""
+    @State private var testResult = ""
+    @State private var testing = false
+
+    var body: some View {
+        Form {
+            Section("Provider") {
                 Picker("Provider", selection: $model.settings.provider) {
                     ForEach(ProviderKind.allCases, id: \.self) { Text($0.displayName).tag($0) }
                 }
@@ -49,11 +80,13 @@ struct SettingsView: View {
                         Button("Clear") { Keychain.setAnthropicKey(nil); keyStatus = "Cleared." }
                     }
                     Text(keyStatus.isEmpty ? keySource : "\(keyStatus) \(keySource)").font(.caption).foregroundStyle(.secondary)
-                    Text("Notification text and context (frontmost app, window title) are sent to Anthropic.")
+                    Text("Notification text and context (frontmost app, activity state, tab category) are sent to Anthropic.")
                         .font(.caption).foregroundStyle(.orange)
                 }
+                Stepper(String(format: "Timeout: %.1f s (then SHOW)", model.settings.classifierTimeout),
+                        value: $model.settings.classifierTimeout, in: 0.5...AppSettings.maxClassifierTimeout, step: 0.25)
                 HStack {
-                    Button(testing ? "Testing…" : "Test Classifier") {
+                    Button(testing ? "Testing…" : "Check connection") {
                         testing = true
                         Task { testResult = await model.testClassifier(); testing = false }
                     }
@@ -61,7 +94,6 @@ struct SettingsView: View {
                     Text(testResult).font(.caption).textSelection(.enabled).lineLimit(3)
                 }
             }
-
             Section("Screenshots") {
                 Toggle("Attach a screenshot of the frontmost window", isOn: $model.settings.screenshotsEnabled)
                 Toggle("Allow screenshots to be sent to a remote provider", isOn: $model.settings.allowScreenshotsToRemote)
@@ -74,48 +106,8 @@ struct SettingsView: View {
                     }
                 }
             }
-
-            Section("Never hold") {
-                Toggle("Security and verification codes, sign-in alerts", isOn: $model.settings.protection.securityCodes)
-                Toggle("Phone and FaceTime calls", isOn: $model.settings.protection.calls)
-                appList("Call apps", $model.settings.protection.callApps).disabled(!model.settings.protection.calls)
-                Toggle("Calendar events starting soon", isOn: $model.settings.protection.calendarSoon)
-                appList("Calendar apps", $model.settings.protection.calendarApps).disabled(!model.settings.protection.calendarSoon)
-                Text("These, VIPs and keywords are always shown, even while presenting. Apps are matched by the name shown on the banner.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            Section("Always show (one per line)") {
-                VStack(alignment: .leading) {
-                    Text("VIP senders").font(.caption)
-                    TextEditor(text: $vipText).frame(height: 60).font(.body.monospaced())
-                        .onChange(of: vipText) { _, v in model.settings.vipSenders = lines(v) }
-                }
-                VStack(alignment: .leading) {
-                    Text("Keywords").font(.caption)
-                    TextEditor(text: $keywordText).frame(height: 60).font(.body.monospaced())
-                        .onChange(of: keywordText) { _, v in model.settings.keywords = lines(v) }
-                }
-                Text("Case-insensitive whole-word match on title, subtitle and body. These override everything, including presenting.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            Section("Permissions") {
-                HStack {
-                    Text("Accessibility: \(model.axTrusted ? "granted" : "not granted")")
-                    if !model.axTrusted {
-                        Button("Open Settings") { model.openPrivacyPane("Privacy_Accessibility") }
-                    }
-                }
-            }
         }
         .formStyle(.grouped)
-        .frame(width: 520)
-        .frame(minHeight: 640)
-        .onAppear {
-            vipText = model.settings.vipSenders.joined(separator: "\n")
-            keywordText = model.settings.keywords.joined(separator: "\n")
-        }
     }
 
     private var keySource: String {
@@ -123,14 +115,194 @@ struct SettingsView: View {
         if ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"]?.isEmpty == false { return "Using ANTHROPIC_API_KEY from the environment." }
         return "No key configured."
     }
+}
 
-    private func appList(_ label: String, _ binding: Binding<[String]>) -> some View {
-        TextField(label, text: Binding(
-            get: { binding.wrappedValue.joined(separator: ", ") },
-            set: { binding.wrappedValue = $0.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }))
+// MARK: Rules
+
+struct RulesSettings: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        Form {
+            Section("Never hold") {
+                Toggle("Security and verification codes, sign-in alerts", isOn: $model.settings.protection.securityCodes)
+                Toggle("Phone and FaceTime calls", isOn: $model.settings.protection.calls)
+                ListField(label: "Call apps", values: $model.settings.protection.callApps).disabled(!model.settings.protection.calls)
+                Toggle("Calendar events starting soon", isOn: $model.settings.protection.calendarSoon)
+                ListField(label: "Calendar apps", values: $model.settings.protection.calendarApps).disabled(!model.settings.protection.calendarSoon)
+            }
+            Section("Always show") {
+                ListField(label: "VIP senders", values: $model.settings.vipSenders, prompt: "Dana Lee, Priya")
+                ListField(label: "Keywords", values: $model.settings.keywords, prompt: "urgent, on-call")
+                Text("Whole-word, case-insensitive match on title, subtitle and body. These, and the categories above, are shown even while presenting. Apps are matched by the name on the banner.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: Activity
+
+struct ActivitySettingsView: View {
+    @ObservedObject var model: AppModel
+    @State private var browserStatus: [String: String] = [:]
+    @State private var newBundle = ""
+    @State private var newCategory: ActivityCategory = .focus
+
+    var body: some View {
+        Form {
+            Section("Browser tabs") {
+                Toggle("Read the active tab's domain", isOn: $model.settings.activity.browserTabs)
+                Text("Only the domain and a category are used. Full addresses, titles and page content are never stored, and private or incognito windows are ignored.")
+                    .font(.caption).foregroundStyle(.secondary)
+                ForEach(BrowserProbe.supported.values.sorted { $0.name < $1.name }, id: \.bundleID) { b in
+                    HStack {
+                        Text(b.name)
+                        Spacer()
+                        Text(browserStatus[b.bundleID] ?? "…").font(.caption).foregroundStyle(.secondary)
+                        Button("Allow…") {
+                            let id = b.bundleID
+                            Task.detached {
+                                let p = await model.sampler.browser.permission(id, ask: true)
+                                await MainActor.run { browserStatus[id] = describe(p, installed: true) }
+                            }
+                        }
+                        .controlSize(.small)
+                        .disabled(!isInstalled(b.bundleID))
+                    }
+                }
+                Toggle("Label unknown domains with the classifier", isOn: $model.settings.activity.labelUnknownDomains)
+                Text("Sends the domain and page title to your chosen provider once per domain; the label is cached for 30 days. The title is not kept.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Calendar and Focus") {
+                Toggle("Use calendar events (meetings and focus blocks)", isOn: $model.settings.activity.calendar)
+                HStack {
+                    Text("Calendar access: \(model.sampler.calendar.status)").font(.caption)
+                    Spacer()
+                    Button("Allow…") { Task { _ = await model.sampler.calendar.requestAccess(); model.objectWillChange.send() } }
+                        .controlSize(.small)
+                }
+                HStack {
+                    Text("macOS Focus status: \(model.sampler.macFocus.status)").font(.caption)
+                    Spacer()
+                    Button("Allow…") { Task { _ = await model.sampler.macFocus.requestAccess(); model.objectWillChange.send() } }
+                        .controlSize(.small)
+                }
+            }
+            Section("Domains") {
+                ListField(label: "Focus domains", values: $model.settings.activity.focusDomains)
+                ListField(label: "Leisure domains", values: $model.settings.activity.leisureDomains)
+                Text("A domain also covers its subdomains. *.edu matches any .edu site.").font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Apps") {
+                ForEach(model.settings.activity.appCategories.keys.sorted(), id: \.self) { id in
+                    HStack {
+                        Text(appName(id)).lineLimit(1)
+                        Text(id).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        Spacer()
+                        Picker("", selection: Binding(
+                            get: { model.settings.activity.appCategories[id] ?? .neutral },
+                            set: { model.settings.activity.appCategories[id] = $0 })) {
+                            ForEach(ActivityCategory.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }
+                        .labelsHidden().frame(width: 140)
+                        Button { model.settings.activity.appCategories[id] = nil } label: { Image(systemName: "minus.circle") }
+                            .buttonStyle(.borderless)
+                    }
+                }
+                HStack {
+                    TextField("Bundle id (e.g. com.figma.Desktop)", text: $newBundle)
+                    Picker("", selection: $newCategory) {
+                        ForEach(ActivityCategory.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .labelsHidden().frame(width: 140)
+                    Button("Add") {
+                        let id = newBundle.trimmingCharacters(in: .whitespaces)
+                        guard !id.isEmpty else { return }
+                        model.settings.activity.appCategories[id] = newCategory
+                        newBundle = ""
+                    }
+                }
+                Button("Reset apps to defaults") { model.settings.activity.appCategories = ActivitySettings.defaultAppCategories }
+                    .controlSize(.small)
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear(perform: refreshBrowserStatus)
     }
 
-    private func lines(_ s: String) -> [String] {
-        s.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    private func refreshBrowserStatus() {
+        let probe = model.sampler.browser
+        probe.invalidatePermissionCache()
+        for id in BrowserProbe.supported.keys {
+            let installed = isInstalled(id)
+            Task.detached {
+                let p = probe.permission(id, ask: false)
+                await MainActor.run { browserStatus[id] = describe(p, installed: installed) }
+            }
+        }
+    }
+
+    private func isInstalled(_ bundleID: String) -> Bool { NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) != nil }
+
+    private func describe(_ p: BrowserProbe.Permission, installed: Bool) -> String {
+        guard installed else { return "not installed" }
+        switch p {
+        case .granted: return "allowed"
+        case .denied: return "denied (enable in System Settings > Privacy > Automation)"
+        case .notDetermined: return "not asked yet"
+        case .notRunning: return "open it to check"
+        case .unknown: return "unknown"
+        }
+    }
+
+    private func appName(_ bundleID: String) -> String {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return bundleID.components(separatedBy: ".").last ?? bundleID }
+        return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+    }
+}
+
+// MARK: Thresholds
+
+struct ThresholdSettings: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        Form {
+            Section("Importance needed to show") {
+                ForEach(Thresholds.Band.allCases, id: \.self) { band in
+                    Stepper("\(band.label): \(model.settings.thresholds.value(for: band))+",
+                            value: Binding(get: { model.settings.thresholds.value(for: band) },
+                                           set: { model.settings.thresholds.set(band, $0) }), in: 0...10)
+                }
+                Text("Notifications rated below the threshold are held. A notification related to what you're doing gets +1.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Score cutoffs") {
+                Slider(value: $model.settings.thresholds.lowScoreBelow, in: 0.05...0.5, step: 0.05) {
+                    Text(String(format: "Low below %.2f", model.settings.thresholds.lowScoreBelow))
+                }
+                Slider(value: $model.settings.thresholds.highScoreAbove, in: 0.5...0.95, step: 0.05) {
+                    Text(String(format: "High above %.2f", model.settings.thresholds.highScoreAbove))
+                }
+            }
+            Section {
+                Button("Reset thresholds to defaults") { model.settings.thresholds = Thresholds() }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// Comma-separated list editor.
+struct ListField: View {
+    let label: String
+    @Binding var values: [String]
+    var prompt: String = ""
+    var body: some View {
+        TextField(label, text: Binding(
+            get: { values.joined(separator: ", ") },
+            set: { values = $0.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }),
+                  prompt: Text(prompt))
     }
 }

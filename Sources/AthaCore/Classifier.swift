@@ -28,23 +28,42 @@ public enum ClassifierError: Error, CustomStringConvertible {
 
 public enum ClassifierPrompt {
     public static let system = """
-    You triage macOS notifications for one person. For each notification decide:
-    - "show": they should see it now.
-    - "hold": hide it now and put it in a digest they read later.
+    You rate macOS notifications for one person. Rate how important the notification is on an absolute \
+    scale, independent of what they are doing; the app compares your rating with a threshold that rises \
+    with their focus.
 
-    Show: direct messages or mentions that likely need a timely reply, anything time-sensitive \
-    (a meeting starting soon, a verification or 2FA code, a delivery arriving now, an alarm or reminder), \
-    security or account alerts, failures of things they are running, and messages from people in a \
-    conversation they are clearly in.
-    Hold: promotions, marketing, newsletters, social media likes and follows, recommendations, \
-    automated FYIs, low-stakes group chatter, and routine updates that can wait an hour.
-    Context matters: in a meeting or focused work the bar for "show" is higher; when idle it is lower.
+    Importance scale:
+    0-2  junk: promotions, marketing, sales, newsletters, social media likes/follows, recommendations
+    3-4  FYI: automated updates, low-stakes group chatter, things that can wait for a daily digest
+    5-6  normal: personal messages and work updates worth seeing within a few hours
+    7-8  needs attention soon: direct requests or questions to them, failures in things they own or are \
+    working on, deadlines today
+    9    urgent: time-critical, someone blocked on them right now
+    10   emergency
+
+    Marketing urgency ("ends tonight", "last chance", "limited time") does not make something important: \
+    a sale is always 0-2.
+
+    Calibration examples:
+    - Shopping: "Flash sale! 40% off ends tonight" -> 1
+    - Instagram: "alex and 12 others liked your photo" -> 1
+    - Mail: "Your weekly newsletter is here" -> 2
+    - GitHub: "Dependabot opened 3 pull requests" -> 3
+    - Slack #general: "lunch is in the kitchen" -> 3
+    - Messages, from a friend: "are you free this weekend?" -> 5
+    - Slack, direct message: "can you review my PR today?" -> 7
+    - GitHub: "CI failed on main" while they are coding -> 8, related
+    - Slack, direct message: "prod is down, need you on the call now" -> 9
+
+    Set "related_to_current_task" to true only when the notification is clearly about what they are doing \
+    right now (for example a CI failure or code review while they are coding). Otherwise false.
+    "action" is your own view: "show" if importance meets the threshold given, else "hold".
 
     Reply with ONLY a JSON object, no prose and no code fence:
-    {"action": "show" or "hold", "importance": integer 0-10, "reason": "<one short sentence>"}
+    {"action": "show" or "hold", "importance": integer 0-10, "related_to_current_task": true or false, "reason": "<one short sentence>"}
     """
 
-    public static func user(for n: NotificationItem, context: ContextSnapshot) -> String {
+    public static func user(for n: NotificationItem, context: ContextSnapshot, threshold: Int? = nil) -> String {
         var lines = ["Notification:", "- App: \(n.app)"]
         if !n.title.isEmpty { lines.append("- Title: \(n.title)") }
         if !n.subtitle.isEmpty { lines.append("- Subtitle: \(n.subtitle)") }
@@ -52,6 +71,7 @@ public enum ClassifierPrompt {
         if n.timeSensitive { lines.append("- Marked time-sensitive by the app") }
         lines.append("")
         lines.append("Context: \(context.promptDescription)")
+        if let threshold { lines.append("Threshold to show right now: importance \(threshold)") }
         if context.hasScreenshot { lines.append("A screenshot of the frontmost window is attached.") }
         return lines.joined(separator: "\n")
     }
@@ -61,9 +81,10 @@ public enum ClassifierPrompt {
         "properties": [
             "action": ["type": "string", "enum": ["show", "hold"]],
             "importance": ["type": "integer", "minimum": 0, "maximum": 10],
+            "related_to_current_task": ["type": "boolean"],
             "reason": ["type": "string"],
         ],
-        "required": ["action", "importance", "reason"],
+        "required": ["action", "importance", "related_to_current_task", "reason"],
     ]
 
     public static let summarySystem = """

@@ -1,10 +1,12 @@
 import Foundation
 
 /// SHOW/HOLD decision, in this order:
-///   0. paused            -> SHOW
+///   0. paused                  -> SHOW
 ///   1. protected (security codes, calls, calendar soon), VIPs, keywords -> SHOW (beats everything below)
-///   2. fast path         -> HOLD when presenting / screen sharing (and in meetings, if enabled); no LLM call
-///   3. LLM classifier    -> its validated answer; any failure -> SHOW
+///   2. macOS Focus is on       -> SHOW: macOS already filtered, so whatever got through was allowed by you
+///   3. presenting / sharing    -> HOLD without an LLM call (your screen is visible to others)
+///   4. classifier              -> importance (+1 if related to the current task) vs the focus threshold
+///   any failure                -> SHOW
 public struct DecisionPipeline: Sendable {
     public var settings: AppSettings
     public var provider: ClassifierProvider?
@@ -20,28 +22,38 @@ public struct DecisionPipeline: Sendable {
                        screenshot: (@Sendable () async -> Data?)? = nil) async -> Decision {
         let start = Date()
         func ms() -> Int { Int(Date().timeIntervalSince(start) * 1000) }
+        let (threshold, band) = settings.thresholds.threshold(state: context.focusState, score: context.focusScore)
+        // Every decision carries the state, score and threshold for the log and the Review window.
+        func make(_ action: Action, importance: Int? = nil, _ reason: String, _ source: DecisionSource,
+                  provider: ClassifierProvider? = nil, related: Bool = false) -> Decision {
+            Decision(action: action, importance: importance, reason: reason, source: source, provider: provider?.name,
+                     model: provider?.model, latencyMs: ms(), focusState: context.focusState, focusScore: context.focusScore,
+                     threshold: threshold, thresholdBand: band, related: related)
+        }
 
         if settings.effectiveMode() == .paused {
-            return Decision(action: .show, reason: "Atha is paused", source: .paused, latencyMs: ms())
+            return make(.show, "Atha is paused", .paused)
         }
         if let reason = ProtectionRules.protectedReason(n, settings.protection) {
-            return Decision(action: .show, importance: 10, reason: reason, source: .rule, latencyMs: ms())
+            return make(.show, importance: 10, reason, .rule)
         }
         let rules = RuleEngine(vipSenders: settings.vipSenders, keywords: settings.keywords)
         if let reason = rules.alwaysShowReason(for: n) {
-            return Decision(action: .show, importance: 10, reason: reason, source: .rule, latencyMs: ms())
+            return make(.show, importance: 10, reason, .rule)
+        }
+        if context.macFocusOn == true {
+            return make(.show, "Allowed through your macOS Focus", .rule)
         }
         if let reason = fastPathHoldReason(context) {
-            return Decision(action: .hold, reason: reason, source: .fastPath, latencyMs: ms())
+            return make(.hold, reason, .fastPath)
         }
         guard let provider else {
-            return Decision(action: .show, reason: "No classifier configured; showing by default", source: .fallback,
-                            latencyMs: ms())
+            return make(.show, "No classifier configured; showing by default", .fallback)
         }
         let image = settings.screenshotAllowed ? await screenshot?() : nil
         var ctx = context
         ctx.hasScreenshot = image != nil
-        let user = ClassifierPrompt.user(for: n, context: ctx)
+        let user = ClassifierPrompt.user(for: n, context: ctx, threshold: threshold)
         do {
             let raw = try await withTimeout(settings.classifierTimeout) {
                 try await provider.complete(system: ClassifierPrompt.system, user: user, image: image,
@@ -49,22 +61,24 @@ public struct DecisionPipeline: Sendable {
             }
             do {
                 let out = try ClassifierOutputParser.parse(raw)
-                return Decision(action: out.action, importance: out.importance, reason: out.reason, source: .classifier,
-                                provider: provider.name, model: provider.model, latencyMs: ms())
+                let effective = min(10, out.importance + (out.related ? 1 : 0))
+                let action: Action = effective >= threshold ? .show : .hold
+                let state = context.focusState?.rawValue ?? "unknown state"
+                let comparison = "importance \(effective)\(out.related ? " incl. +1 related" : "") \(action == .show ? "≥" : "<") \(threshold) in \(state)"
+                return make(action, importance: effective, "\(out.reason) (\(comparison))", .classifier,
+                            provider: provider, related: out.related)
             } catch {
-                return Decision(action: .show, reason: "Classifier output rejected (\(error)); showing by default. Raw: \(raw.prefix(120))",
-                                source: .fallback, provider: provider.name, model: provider.model, latencyMs: ms())
+                return make(.show, "Classifier output rejected (\(error)); showing by default. Raw: \(raw.prefix(120))",
+                            .fallback, provider: provider)
             }
         } catch {
-            return Decision(action: .show, reason: "Classifier failed (\(error)); showing by default",
-                            source: .fallback, provider: provider.name, model: provider.model, latencyMs: ms())
+            return make(.show, "Classifier failed (\(error)); showing by default", .fallback, provider: provider)
         }
     }
 
     func fastPathHoldReason(_ c: ContextSnapshot) -> String? {
         if let p = c.presentingReason { return "Presenting (\(p)): holding everything not covered by a rule" }
         if let s = c.screenSharingReason { return "Screen sharing (\(s)): holding everything not covered by a rule" }
-        if settings.holdDuringMeetings, let m = c.meetingApp { return "In a meeting (\(m)): holding everything not covered by a rule" }
         return nil
     }
 

@@ -8,11 +8,12 @@ struct AthaApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuContent(model: model)
+            MenuPanel(model: model)
         } label: {
             Image(systemName: model.menuIcon)
-            if model.settings.effectiveMode() == .active, !model.held.isEmpty { Text("\(model.held.count)") }
+            Text(model.menuBarText)
         }
+        .menuBarExtraStyle(.window)
         Window("Atha Digest", id: "digest") {
             DigestView(model: model)
         }
@@ -21,6 +22,10 @@ struct AthaApp: App {
             ReviewView(model: model)
         }
         .defaultSize(width: 1080, height: 640)
+        Window("Atha Signals", id: "signals") {
+            SignalsView(model: model)
+        }
+        .defaultSize(width: 900, height: 640)
         Window("Atha Settings", id: "settings") {
             SettingsView(model: model)
         }
@@ -28,84 +33,153 @@ struct AthaApp: App {
     }
 }
 
-struct MenuContent: View {
+/// The menu bar popover: health, mode, current focus state with its "why", overrides, and actions.
+struct MenuPanel: View {
     @ObservedObject var model: AppModel
     @Environment(\.openWindow) private var openWindow
+    @State private var showWhy = false
 
     var body: some View {
-        let issues = model.healthIssues
-        if !issues.isEmpty {
-            ForEach(issues) { issue in
-                Button("⚠️ \(issue.title)") { model.acknowledgeIssue(issue) }
-                Text(issue.detail)
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(model.healthIssues) { issue in
+                HStack(alignment: .top) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(issue.title).bold()
+                        Text(issue.detail).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(issue.kind == .accessibility ? "Fix" : "Clear") { model.acknowledgeIssue(issue) }
+                        .controlSize(.small)
+                }
+                .padding(8)
+                .background(.yellow.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
             }
-            Text(issues.contains { $0.kind == .accessibility } ? "Click the warning to open Settings." : "Click a warning to clear it.")
+
+            Picker("", selection: $model.settings.mode) {
+                ForEach(OperatingMode.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            Text(model.modeExplanation).font(.caption).foregroundStyle(.secondary)
+
+            focusCard
+
+            HStack {
+                Text("Override:").font(.caption).foregroundStyle(.secondary)
+                if let o = model.activeOverride {
+                    Text("\(o.kind == .focus ? "Focus" : "Free") until \(o.until.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption)
+                    Spacer()
+                    Button("Clear") { model.clearOverride() }.controlSize(.small)
+                } else {
+                    ForEach([30, 60, 90], id: \.self) { m in
+                        Button("Focus \(m)m") { model.setOverride(.focus, minutes: m) }.controlSize(.small)
+                    }
+                    Button("Free 30m") { model.setOverride(.free, minutes: 30) }.controlSize(.small)
+                }
+            }
+
             Divider()
-        }
-        Text(model.statusLine)
-        Text("Classifier: \(model.providerLine)")
-        Divider()
-        Picker("Mode", selection: $model.settings.mode) {
-            Text("Shadow: decide and log, never hide").tag(OperatingMode.shadow)
-            Text("Active: hide held banners").tag(OperatingMode.active)
-            Text("Paused: show everything").tag(OperatingMode.paused)
-        }
-        .pickerStyle(.inline)
-        Divider()
-        if let until = model.pausedUntil {
-            Button("Resume Now (paused until \(until.formatted(date: .omitted, time: .shortened)))  \(HotKeys.pauseDisplay)") {
-                model.togglePauseOneHour()
+            row(model.pausedUntil.map { "Resume now (paused until \($0.formatted(date: .omitted, time: .shortened)))" } ?? "Pause for 1 hour",
+                shortcut: HotKeys.pauseDisplay, icon: "pause.circle") { model.togglePauseOneHour() }
+            row("Release all held (\(model.held.count))", shortcut: HotKeys.releaseDisplay, icon: "tray.and.arrow.up") {
+                model.releaseAllHeld()
             }
-        } else {
-            Button("Pause for 1 Hour  \(HotKeys.pauseDisplay)") { model.togglePauseOneHour() }
-        }
-        Button("Release All Held (\(model.held.count))  \(HotKeys.releaseDisplay)") { model.releaseAllHeld() }
             .disabled(model.held.isEmpty)
-        Divider()
-        Button("Review Decisions…") { show("review") }
-            .keyboardShortcut("r")
-        Button("Open Digest (\(model.held.count) held)") { show("digest") }
-            .keyboardShortcut("d")
-        if DevMode.isOn { developerMenus }
-        Divider()
-        Button("Settings…") { show("settings") }
-            .keyboardShortcut(",")
-        Button("Quit Atha") { NSApp.terminate(nil) }
-            .keyboardShortcut("q")
-    }
-
-    @ViewBuilder private var developerMenus: some View {
-        Menu("Simulate Notification") {
-            ForEach(Simulator.lowImportance) { s in Button(s.label) { Simulator.fire(s) } }
-            Button(Simulator.normalDM.label) { Simulator.fire(Simulator.normalDM) }
-            Button(Simulator.urgent.label) { Simulator.fire(Simulator.urgent) }
-            if let vip = firstVIP {
-                Button(Simulator.vip(vip).label) { Simulator.fire(Simulator.vip(vip)) }
-            } else {
-                Button("VIP sender (add a VIP in Settings first)") {}.disabled(true)
-            }
             Divider()
-            Button("Demo sequence: low, urgent\(firstVIP == nil ? "" : ", VIP"), low") {
-                var seq = [Simulator.lowImportance[0], Simulator.urgent]
-                if let vip = firstVIP { seq.append(Simulator.vip(vip)) }
-                seq.append(Simulator.lowImportance[1])
-                Simulator.fireSequence(seq)
+            row("Review decisions…", icon: "checklist") { show("review") }
+            row("Digest (\(model.held.count) held)…", icon: "tray.full") { show("digest") }
+            row("Signals…", icon: "waveform.path.ecg") { show("signals") }
+            row("Settings…", icon: "gearshape") { show("settings") }
+            if DevMode.isOn { DeveloperMenu(model: model) }
+            Divider()
+            HStack {
+                Text("Classifier: \(model.providerLine)").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Quit") { NSApp.terminate(nil) }.controlSize(.small)
             }
         }
-        Menu("Debug") {
-            Toggle("Pretend a Meeting Is Active", isOn: $model.pretendMeeting)
-            Toggle("Pretend I'm Presenting", isOn: $model.pretendPresenting)
-            Divider()
-            Button("Open Log Folder") { NSWorkspace.shared.open(AthaLog.shared.directory) }
-        }
+        .padding(12)
+        .frame(width: 360)
     }
 
-    private var firstVIP: String? {
-        model.settings.vipSenders.map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
+    private var focusCard: some View {
+        let f = model.focus
+        let (threshold, _) = model.settings.thresholds.threshold(state: f.state, score: f.score)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Image(systemName: model.stateIcon)
+                Text(f.state.label).font(.headline)
+                Spacer()
+                Text(String(format: "%.2f", f.score)).font(.title3.monospacedDigit().bold())
+            }
+            ProgressView(value: f.score).tint(model.stateColor)
+            HStack {
+                Text("Shows importance \(threshold)+").font(.caption)
+                Spacer()
+                Button(showWhy ? "Hide why" : "Why?") { showWhy.toggle() }.buttonStyle(.link).font(.caption)
+            }
+            if showWhy {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(f.signals) { s in
+                        HStack {
+                            Text(s.name).font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Text(s.value).font(.caption)
+                            if let e = s.effect, abs(e) >= 0.005 {
+                                Text(String(format: "%+.2f", e)).font(.caption.monospacedDigit())
+                                    .foregroundStyle(e >= 0 ? .green : .red)
+                                    .frame(width: 40, alignment: .trailing)
+                            }
+                        }
+                    }
+                }
+                .padding(6)
+                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+            }
+        }
+        .padding(8)
+        .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func row(_ title: String, shortcut: String? = nil, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Image(systemName: icon).frame(width: 18)
+                Text(title)
+                Spacer()
+                if let shortcut { Text(shortcut).font(.caption).foregroundStyle(.secondary) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func show(_ id: String) {
         openWindow(id: id)
         NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+/// Developer mode only: simulated banners and pretend toggles.
+struct DeveloperMenu: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        Menu("Developer") {
+            ForEach(Simulator.lowImportance) { s in Button(s.label) { Simulator.fire(s) } }
+            Button(Simulator.normalDM.label) { Simulator.fire(Simulator.normalDM) }
+            Button(Simulator.urgent.label) { Simulator.fire(Simulator.urgent) }
+            if let vip = model.settings.vipSenders.first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) {
+                Button(Simulator.vip(vip).label) { Simulator.fire(Simulator.vip(vip)) }
+            }
+            Divider()
+            Toggle("Pretend a meeting is active", isOn: $model.pretendMeeting)
+            Toggle("Pretend I'm presenting", isOn: $model.pretendPresenting)
+            Divider()
+            Button("Open log folder") { NSWorkspace.shared.open(AthaLog.shared.directory) }
+        }
+        .menuStyle(.borderlessButton)
     }
 }

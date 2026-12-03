@@ -47,6 +47,10 @@ public final class AthaLog: @unchecked Sendable {
             "action": d.action.rawValue, "source": d.source.rawValue, "latency_ms": d.latencyMs,
         ]
         if let i = d.importance { obj["importance"] = i }
+        if let st = d.focusState { obj["state"] = st.rawValue }
+        if let sc = d.focusScore { obj["focus_score"] = (sc * 100).rounded() / 100 }
+        if let th = d.threshold { obj["threshold"] = th }
+        if d.related { obj["related"] = true }
         if let p = d.provider { obj["provider"] = p }
         if let m = d.model { obj["model"] = m }
         if let c = context { obj["context_mode"] = c.mode.rawValue; obj["frontmost"] = c.frontmostApp ?? "" }

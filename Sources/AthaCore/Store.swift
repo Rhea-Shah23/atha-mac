@@ -106,6 +106,19 @@ public final class Store: @unchecked Sendable {
         ALTER TABLE decisions ADD COLUMN dismissed INTEGER;
         ALTER TABLE decisions ADD COLUMN total_ms INTEGER;
         """,
+        // 3: focus engine. Per-decision state, score and threshold; domain label cache (domain + label only).
+        """
+        ALTER TABLE decisions ADD COLUMN focus_state TEXT;
+        ALTER TABLE decisions ADD COLUMN focus_score REAL;
+        ALTER TABLE decisions ADD COLUMN threshold INTEGER;
+        ALTER TABLE decisions ADD COLUMN related INTEGER;
+        ALTER TABLE decisions ADD COLUMN threshold_band TEXT;
+        CREATE TABLE domain_labels (
+            domain TEXT PRIMARY KEY,
+            label TEXT NOT NULL,
+            labeled_at REAL NOT NULL
+        );
+        """,
     ]
 
     public var schemaVersion: Int { (try? queue.sync { try scalarInt("PRAGMA user_version") }) ?? 0 }
@@ -146,10 +159,12 @@ public final class Store: @unchecked Sendable {
                 let ctx = context.flatMap { try? String(decoding: JSONEncoder().encode($0), as: UTF8.self) }
                 try run("""
                 INSERT INTO decisions (notification_id, decided_at, action, importance, reason, source, provider, model,
-                    latency_ms, context_json, mode, dismissed, total_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    latency_ms, context_json, mode, dismissed, total_ms, focus_state, focus_score, threshold, related, threshold_band)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """, [n.id.uuidString, date.timeIntervalSince1970, d.action.rawValue, d.importance, d.reason,
                       d.source.rawValue, d.provider, d.model, d.latencyMs, ctx, mode.rawValue,
-                      dismissed.map { $0 ? 1 : 0 }, totalMs])
+                      dismissed.map { $0 ? 1 : 0 }, totalMs, d.focusState?.rawValue, d.focusScore, d.threshold,
+                      d.related ? 1 : 0, d.thresholdBand?.rawValue])
                 let id = sqlite3_last_insert_rowid(db)
                 try execLocked("COMMIT")
                 return id
@@ -189,6 +204,28 @@ public final class Store: @unchecked Sendable {
         }
     }
 
+    public func setDomainLabel(_ domain: String, _ label: ActivityCategory, at date: Date = Date()) throws {
+        try queue.sync {
+            try run("INSERT OR REPLACE INTO domain_labels (domain, label, labeled_at) VALUES (?,?,?)",
+                    [domain, label.rawValue, date.timeIntervalSince1970])
+        }
+    }
+
+    public func domainLabels() throws -> [(domain: String, label: ActivityCategory, labeledAt: Date)] {
+        try queue.sync {
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "SELECT domain, label, labeled_at FROM domain_labels", -1, &stmt, nil) == SQLITE_OK else { throw err() }
+            defer { sqlite3_finalize(stmt) }
+            var out: [(String, ActivityCategory, Date)] = []
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                if let l = ActivityCategory(rawValue: text(stmt!, 1)) {
+                    out.append((text(stmt!, 0), l, Date(timeIntervalSince1970: sqlite3_column_double(stmt, 2))))
+                }
+            }
+            return out
+        }
+    }
+
     // MARK: reads
 
     public func held() throws -> [StoredDecision] { try decisions(where: "n.status = 'held'", limit: 500) }
@@ -205,7 +242,8 @@ public final class Store: @unchecked Sendable {
             let sql = """
             SELECT d.id, n.id, n.banner_id, n.received_at, n.source_app, n.app, n.title, n.subtitle, n.body,
                    n.time_sensitive, n.status, d.decided_at, d.action, d.importance, d.reason, d.source, d.provider,
-                   d.model, d.latency_ms, d.context_json, f.rating, d.mode, d.dismissed, d.total_ms
+                   d.model, d.latency_ms, d.context_json, f.rating, d.mode, d.dismissed, d.total_ms,
+                   d.focus_state, d.focus_score, d.threshold, d.related, d.threshold_band
             FROM decisions d JOIN notifications n ON n.id = d.notification_id
             LEFT JOIN feedback f ON f.decision_id = d.id
             WHERE \(clause) AND d.id = (SELECT MAX(id) FROM decisions WHERE notification_id = n.id)
@@ -225,7 +263,12 @@ public final class Store: @unchecked Sendable {
                 let d = Decision(action: Action(rawValue: text(s, 12)) ?? .show,
                                  importance: sqlite3_column_type(s, 13) == SQLITE_NULL ? nil : Int(sqlite3_column_int(s, 13)),
                                  reason: text(s, 14), source: DecisionSource(rawValue: text(s, 15)) ?? .fallback,
-                                 provider: optText(s, 16), model: optText(s, 17), latencyMs: Int(sqlite3_column_int(s, 18)))
+                                 provider: optText(s, 16), model: optText(s, 17), latencyMs: Int(sqlite3_column_int(s, 18)),
+                                 focusState: optText(s, 24).flatMap(FocusState.init(rawValue:)),
+                                 focusScore: sqlite3_column_type(s, 25) == SQLITE_NULL ? nil : sqlite3_column_double(s, 25),
+                                 threshold: optInt(s, 26),
+                                 thresholdBand: optText(s, 28).flatMap(Thresholds.Band.init(rawValue:)),
+                                 related: optInt(s, 27) == 1)
                 let ctx = optText(s, 19).flatMap { try? JSONDecoder().decode(ContextSnapshot.self, from: Data($0.utf8)) }
                 out.append(StoredDecision(id: sqlite3_column_int64(s, 0), notification: n,
                                           status: NotificationStatus(rawValue: text(s, 10)) ?? .shown, decision: d,

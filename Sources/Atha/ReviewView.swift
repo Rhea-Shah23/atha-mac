@@ -92,7 +92,10 @@ struct ReviewView: View {
                     Text("Why").font(.headline)
                     Text(d.decision.reason).textSelection(.enabled)
                     LabeledContent("Stage", value: d.decision.source.rawValue)
-                    if let i = d.decision.importance { LabeledContent("Importance", value: "\(i)") }
+                    if let i = d.decision.importance { LabeledContent("Importance", value: "\(i)\(d.decision.related ? " (+1 related)" : "")") }
+                    if let s = d.decision.focusState { LabeledContent("State", value: s.label) }
+                    if let sc = d.decision.focusScore { LabeledContent("Focus score", value: String(format: "%.2f", sc)) }
+                    if let th = d.decision.threshold { LabeledContent("Threshold", value: "\(th)\(d.decision.thresholdBand.map { " (\($0.rawValue))" } ?? "")") }
                     LabeledContent("Mode", value: d.mode.label)
                     if let p = d.decision.provider { LabeledContent("Model", value: "\(p) · \(d.decision.model ?? "")") }
                     LabeledContent("Pipeline", value: "\(d.decision.latencyMs) ms")
@@ -102,7 +105,8 @@ struct ReviewView: View {
                     Text("Context").font(.headline)
                     if let c = d.context {
                         LabeledContent("Mode", value: c.mode.rawValue)
-                        LabeledContent("Frontmost", value: c.frontmostApp ?? "–")
+                        LabeledContent("Frontmost", value: "\(c.frontmostApp ?? "–")\(c.appCategory.map { " · \($0.rawValue)" } ?? "")")
+                        if let t = c.tabCategory { LabeledContent("Tab", value: "\(c.tabDomain ?? "?") · \(t.rawValue)") }
                         if let m = c.meetingApp { LabeledContent("Meeting", value: m) }
                         if let p = c.presentingReason { LabeledContent("Presenting", value: p) }
                         if let s = c.screenSharingReason { LabeledContent("Sharing", value: s) }
@@ -128,7 +132,12 @@ struct ReviewView: View {
         return [c.mode.rawValue, c.frontmostApp].compactMap { $0 }.joined(separator: " · ")
     }
 
-    private func stateLine(_ d: StoredDecision) -> String { "–" }
+    private func stateLine(_ d: StoredDecision) -> String {
+        guard let s = d.decision.focusState else { return "–" }
+        let score = d.decision.focusScore.map { String(format: " %.2f", $0) } ?? ""
+        let th = d.decision.threshold.map { " ≥\($0)" } ?? ""
+        return "\(s.label)\(score)\(th)"
+    }
 }
 
 struct DecisionBadge: View {

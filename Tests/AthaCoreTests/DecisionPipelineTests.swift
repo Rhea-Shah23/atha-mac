@@ -41,7 +41,7 @@ final class DecisionPipelineTests: XCTestCase {
         XCTAssertEqual(d.action, .hold)
         XCTAssertEqual(d.source, .classifier)
         XCTAssertEqual(d.importance, 2)
-        XCTAssertEqual(d.reason, "Social media like.")
+        XCTAssertTrue(d.reason.hasPrefix("Social media like."))
         XCTAssertEqual(mock.calls, 1)
         XCTAssertTrue(mock.lastUser!.contains("jordan liked your photo"))
         XCTAssertTrue(mock.lastUser!.contains("Frontmost app: Xcode"))
@@ -71,17 +71,20 @@ final class DecisionPipelineTests: XCTestCase {
 
     func testPresentingHoldsWithoutLLM() async {
         let mock = MockProvider(json: #"{"action":"show","importance":9,"reason":"x"}"#)
-        for ctx in [presenting, sharing, meeting] {
+        for ctx in [presenting, sharing] {
             let d = await DecisionPipeline(settings: settings(), provider: mock).decide(promo, context: ctx)
             XCTAssertEqual(d.action, .hold, "\(ctx)"); XCTAssertEqual(d.source, .fastPath)
         }
         XCTAssertEqual(mock.calls, 0)
     }
 
-    func testMeetingFastPathCanBeDisabled() async {
-        let mock = MockProvider(json: #"{"action":"show","importance":9,"reason":"x"}"#)
-        let d = await DecisionPipeline(settings: settings { $0.holdDuringMeetings = false }, provider: mock).decide(promo, context: meeting)
+    func testMeetingsGoToTheClassifierWithTheStrictestThreshold() async {
+        let mock = MockProvider(json: #"{"action":"show","importance":8,"reason":"x"}"#)
+        var ctx = meeting; ctx.focusState = .meetingOrPresenting; ctx.focusScore = 1
+        let d = await DecisionPipeline(settings: settings(), provider: mock).decide(promo, context: ctx)
         XCTAssertEqual(d.source, .classifier); XCTAssertEqual(mock.calls, 1)
+        XCTAssertEqual(d.threshold, 9)
+        XCTAssertEqual(d.action, .hold, "8 < 9")
         XCTAssertTrue(mock.lastUser!.contains("In a meeting (Zoom)"))
     }
 

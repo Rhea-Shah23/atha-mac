@@ -50,6 +50,14 @@ public struct ContextSnapshot: Codable, Sendable, Equatable {
     public var mirrored: Bool
     public var hasScreenshot: Bool
     public var overridden: Bool             // set by the Debug "pretend" toggles
+    // Focus engine (nil until the first sample).
+    public var focusState: FocusState?
+    public var focusScore: Double?
+    public var appCategory: ActivityCategory?
+    /// Category of the active tab; the domain itself is kept only for the Review window, never for private windows.
+    public var tabCategory: ActivityCategory?
+    public var tabDomain: String?
+    public var macFocusOn: Bool?
 
     public var meetingActive: Bool { meetingApp != nil }
     public var presenting: Bool { presentingReason != nil }
@@ -71,7 +79,10 @@ public struct ContextSnapshot: Codable, Sendable, Equatable {
     /// One compact paragraph for the classifier prompt.
     public var promptDescription: String {
         var parts: [String] = []
-        parts.append("Frontmost app: \(frontmostApp ?? "unknown")")
+        parts.append("Frontmost app: \(frontmostApp ?? "unknown")\(appCategory.map { " (\($0.rawValue))" } ?? "")")
+        if let t = tabCategory { parts.append("Browser tab category: \(t.rawValue)") }
+        if let s = focusState { parts.append("Activity state: \(s.rawValue)") }
+        if let sc = focusScore { parts.append(String(format: "Focus score: %.2f (0 free, 1 deep focus)", sc)) }
         parts.append("Mode: \(mode.rawValue)")
         if let m = meetingApp { parts.append("In a meeting (\(m))") }
         if let p = presentingReason { parts.append("Presenting: \(p)") }

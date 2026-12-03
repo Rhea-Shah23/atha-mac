@@ -12,6 +12,8 @@
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHumanReadableCopyright</key><string>Personal MVP</string>
-    <key>NSAppleEventsUsageDescription</key><string>Atha uses osascript to post simulated test notifications.</string>
+    <key>NSAppleEventsUsageDescription</key><string>Atha reads the domain of your active browser tab (never the full address, title or contents, and never private windows) to tell focused work from leisure.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>Atha checks whether a meeting or a focus block is happening right now. Event details are never stored.</string>
+    <key>NSFocusStatusUsageDescription</key><string>Atha respects your macOS Focus: notifications your Focus lets through are always shown.</string>
 </dict>
 </plist>

@@ -30,3 +30,30 @@ final class LiveProviderTests: XCTestCase {
         XCTAssertEqual(d.source, .classifier, d.reason)
     }
 }
+
+/// Prints how the local model rates a spread of notifications under the importance rubric.
+final class LiveCalibrationTests: XCTestCase {
+    func testLocalModelCalibration() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["ATHA_LIVE_TESTS"] == "1", "set ATHA_LIVE_TESTS=1")
+        let s = AppSettings()
+        let p = OllamaProvider(baseURL: s.ollamaURL, model: s.ollamaModel)
+        var ctx = ContextSnapshot(frontmostApp: "Visual Studio Code"); ctx.appCategory = .focus; ctx.focusState = .deepFocus; ctx.focusScore = 0.8
+        let cases: [(String, String, String, ClosedRange<Int>)] = [
+            ("Shopping", "", "Flash sale! 30% off sneakers ends tonight", 0...3),
+            ("Instagram", "", "jordan.k and 12 others liked your photo", 0...3),
+            ("Mail", "Medium Daily Digest", "Top stories for you this week", 0...4),
+            ("Slack", "Priya", "Can you review my PR before 3pm? Blocking the release", 6...10),
+            ("GitHub", "CI", "Build failed on main: 3 tests failing in AuthTests", 5...10),
+            ("Messages", "Mom", "Call me when you can, no rush", 3...7),
+        ]
+        var misses = 0
+        for (app, title, body, expected) in cases {
+            let n = NotificationItem(sourceApp: app, app: app, title: title, body: body)
+            let d = await DecisionPipeline(settings: s, provider: p).decide(n, context: ctx)
+            let ok = d.importance.map(expected.contains) ?? false
+            if !ok { misses += 1 }
+            print("calibration: \(ok ? "ok  " : "MISS") \(app): importance=\(d.importance.map(String.init) ?? "-") related=\(d.related) expected=\(expected) \(d.latencyMs)ms")
+        }
+        print("calibration: \(misses) of \(cases.count) outside the expected range")
+    }
+}

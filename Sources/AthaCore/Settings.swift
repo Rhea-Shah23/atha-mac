@@ -31,8 +31,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var vipSenders: [String] = []
     public var keywords: [String] = ["urgent", "on-call"]
     public var retentionDays: Int = 7
-    /// Fast-path HOLD while a meeting app is in a call (not only while presenting).
-    public var holdDuringMeetings: Bool = true
+    /// Activity detection: app/domain category maps and which probes are on.
+    public var activity = ActivitySettings()
+    /// Importance needed to show, by focus band.
+    public var thresholds = Thresholds()
+    /// "Focus for 30 min" / "I'm free for 30 min".
+    public var focusOverride: FocusOverride?
     /// Many people use an external monitor all day, so this is opt-in. Mirroring always counts.
     public var externalDisplayMeansPresenting: Bool = false
     /// Classifier budget in seconds, capped at `maxClassifierTimeout`. On timeout the decision falls back to SHOW.
@@ -63,7 +67,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         } else {
             mode = d.mode
         }
-        holdDuringMeetings = (try? c.decodeIfPresent(Bool.self, forKey: .holdDuringMeetings)) ?? d.holdDuringMeetings
+        activity = (try? c.decodeIfPresent(ActivitySettings.self, forKey: .activity)) ?? d.activity
+        thresholds = (try? c.decodeIfPresent(Thresholds.self, forKey: .thresholds)) ?? d.thresholds
+        focusOverride = try? c.decodeIfPresent(FocusOverride.self, forKey: .focusOverride)
         externalDisplayMeansPresenting = (try? c.decodeIfPresent(Bool.self, forKey: .externalDisplayMeansPresenting)) ?? d.externalDisplayMeansPresenting
         classifierTimeout = min(Self.maxClassifierTimeout, (try? c.decodeIfPresent(Double.self, forKey: .classifierTimeout)) ?? d.classifierTimeout)
     }

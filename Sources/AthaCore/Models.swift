@@ -48,11 +48,21 @@ public struct Decision: Codable, Sendable, Equatable {
     public var provider: String?
     public var model: String?
     public var latencyMs: Int
+    /// Focus state and score the decision was made in, and the importance threshold that applied.
+    public var focusState: FocusState?
+    public var focusScore: Double?
+    public var threshold: Int?
+    public var thresholdBand: Thresholds.Band?
+    /// The classifier said the notification relates to the current task (importance got a +1 boost).
+    public var related: Bool
 
     public init(action: Action, importance: Int? = nil, reason: String, source: DecisionSource,
-                provider: String? = nil, model: String? = nil, latencyMs: Int = 0) {
+                provider: String? = nil, model: String? = nil, latencyMs: Int = 0, focusState: FocusState? = nil,
+                focusScore: Double? = nil, threshold: Int? = nil, thresholdBand: Thresholds.Band? = nil, related: Bool = false) {
         self.action = action; self.importance = importance; self.reason = reason; self.source = source
         self.provider = provider; self.model = model; self.latencyMs = latencyMs
+        self.focusState = focusState; self.focusScore = focusScore; self.threshold = threshold
+        self.thresholdBand = thresholdBand; self.related = related
     }
 }
 

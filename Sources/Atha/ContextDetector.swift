@@ -3,6 +3,7 @@ import ApplicationServices
 import AthaCore
 import CoreAudio
 import CoreGraphics
+import CoreMediaIO
 import ScreenCaptureKit
 
 /// Gathers raw context signals from the system. Interpretation lives in AthaCore.ContextEvaluator.
@@ -81,6 +82,27 @@ enum ContextDetector {
         addr.mSelector = kAudioDevicePropertyDeviceIsRunningSomewhere
         guard AudioObjectGetPropertyData(device, &addr, 0, nil, &size, &running) == noErr else { return false }
         return running != 0
+    }
+
+    /// True when any camera is streaming to some process. No permission needed.
+    static func cameraInUse() -> Bool {
+        var addr = CMIOObjectPropertyAddress(mSelector: CMIOObjectPropertySelector(kCMIOHardwarePropertyDevices),
+                                             mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal),
+                                             mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain))
+        var size: UInt32 = 0
+        guard CMIOObjectGetPropertyDataSize(CMIOObjectID(kCMIOObjectSystemObject), &addr, 0, nil, &size) == 0, size > 0 else { return false }
+        var devices = [CMIOObjectID](repeating: 0, count: Int(size) / MemoryLayout<CMIOObjectID>.size)
+        var used: UInt32 = 0
+        guard CMIOObjectGetPropertyData(CMIOObjectID(kCMIOObjectSystemObject), &addr, 0, nil, size, &used, &devices) == 0 else { return false }
+        for d in devices {
+            var a = CMIOObjectPropertyAddress(mSelector: CMIOObjectPropertySelector(kCMIODevicePropertyDeviceIsRunningSomewhere),
+                                              mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeWildcard),
+                                              mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementWildcard))
+            var running: UInt32 = 0
+            var u: UInt32 = 0
+            if CMIOObjectGetPropertyData(d, &a, 0, nil, UInt32(MemoryLayout<UInt32>.size), &u, &running) == 0, running != 0 { return true }
+        }
+        return false
     }
 
     // MARK: screenshot (ScreenCaptureKit, single window, only when the toggle is on)
