@@ -9,6 +9,6 @@ let package = Package(
         .target(name: "AthaCore", linkerSettings: [.linkedLibrary("sqlite3")]),
         // The menu bar app: AX observer, system context probes, SwiftUI.
         .executableTarget(name: "Atha", dependencies: ["AthaCore"]),
-        .testTarget(name: "AthaCoreTests", dependencies: ["AthaCore"]),
+        .testTarget(name: "AthaCoreTests", dependencies: ["AthaCore"], resources: [.copy("Fixtures")]),
     ]
 )

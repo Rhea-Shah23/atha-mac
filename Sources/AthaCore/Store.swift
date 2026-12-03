@@ -233,6 +233,18 @@ public final class Store: @unchecked Sendable {
     public func decisions(_ filter: DecisionFilter, limit: Int = 500) throws -> [StoredDecision] {
         try decisions(where: filter.sql, limit: limit)
     }
+    /// Apps seen in the retention window, most frequent first, with counts.
+    public func appCounts() throws -> [(app: String, count: Int)] {
+        try queue.sync {
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "SELECT app, COUNT(*) FROM notifications GROUP BY app ORDER BY 2 DESC", -1, &stmt, nil) == SQLITE_OK else { throw err() }
+            defer { sqlite3_finalize(stmt) }
+            var out: [(String, Int)] = []
+            while sqlite3_step(stmt) == SQLITE_ROW { out.append((text(stmt!, 0), Int(sqlite3_column_int64(stmt, 1)))) }
+            return out
+        }
+    }
+
     public func heldCount() throws -> Int {
         try queue.sync { try scalarInt("SELECT COUNT(*) FROM notifications WHERE status = 'held'") }
     }

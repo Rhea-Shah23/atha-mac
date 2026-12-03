@@ -130,6 +130,21 @@ struct RulesSettings: View {
                 Toggle("Calendar events starting soon", isOn: $model.settings.protection.calendarSoon)
                 ListField(label: "Calendar apps", values: $model.settings.protection.calendarApps).disabled(!model.settings.protection.calendarSoon)
             }
+            Section("Per app") {
+                let names = Array(Set(model.seenApps.map(\.app)).union(model.settings.appRules.keys)).sorted { a, b in
+                    (model.seenApps.first { $0.app == a }?.count ?? 0) > (model.seenApps.first { $0.app == b }?.count ?? 0)
+                }
+                if names.isEmpty { Text("Apps appear here once Atha has seen their notifications.").foregroundStyle(.secondary) }
+                ForEach(names, id: \.self) { app in
+                    Picker(selection: Binding(
+                        get: { model.settings.appRules[app] ?? .decide },
+                        set: { model.settings.appRules[app] = $0 == .decide ? nil : $0 })) {
+                        ForEach(AppRule.allCases, id: \.self) { Text($0.label).tag($0) }
+                    } label: {
+                        Text(app) + Text(model.seenApps.first { $0.app == app }.map { "  \($0.count)" } ?? "").foregroundColor(.secondary)
+                    }
+                }
+            }
             Section("Always show") {
                 ListField(label: "VIP senders", values: $model.settings.vipSenders, prompt: "Dana Lee, Priya")
                 ListField(label: "Keywords", values: $model.settings.keywords, prompt: "urgent, on-call")

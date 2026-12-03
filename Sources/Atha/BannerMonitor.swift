@@ -18,7 +18,8 @@ final class BannerMonitor {
     private var appElement: AXUIElement?
     private var observer: AXObserver?
     private var pollTimer: Timer?
-    private var seen: [String: Date] = [:]
+    /// Banner id -> when it was last seen and its text, so updates in place are noticed.
+    private var seen: [String: (at: Date, content: String)] = [:]
     private var panelWasOpen = false
     private var launchObserverAdded = false
     private let log = AthaLog.shared
@@ -98,17 +99,19 @@ final class BannerMonitor {
 
         let nodes = ncWindows.map { snapshot($0, depth: 0, inNotification: false) }
         let now = Date()
-        seen = seen.filter { now.timeIntervalSince($0.value) < 600 }
+        seen = seen.filter { now.timeIntervalSince($0.value.at) < 600 }
 
         switch BannerScanner.scan(windows: nodes) {
         case .panelOpen(let ids):
             if !panelWasOpen { log.debug("monitor: Notification Center panel is open; leaving its \(ids.count) item(s) alone") }
             panelWasOpen = true
-            ids.forEach { seen[$0] = now }
+            ids.forEach { seen[$0] = (now, seen[$0]?.content ?? "") }
         case .banners(let candidates):
             panelWasOpen = false
-            for c in candidates where seen[c.bannerID] == nil {
-                seen[c.bannerID] = now
+            for c in candidates {
+                let key = c.contentKey
+                if let prior = seen[c.bannerID], prior.content == key || prior.content.isEmpty { continue }
+                seen[c.bannerID] = (now, key)
                 onBanner?(c)
             }
         }
@@ -131,6 +134,12 @@ final class BannerMonitor {
         let kids = (Self.attr(el, kAXChildrenAttribute) as? [AXUIElement]) ?? []
         node.children = kids.map { snapshot($0, depth: depth + 1, inNotification: inNotification || node.isNotification) }
         return node
+    }
+
+    /// Snapshot of every Notification Center window, for fixture capture.
+    func snapshotWindows() -> [AXNode] {
+        guard let app = appElement else { return [] }
+        return ((Self.attr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []).map { snapshot($0, depth: 0, inNotification: false) }
     }
 
     // MARK: dismissal

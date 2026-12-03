@@ -23,6 +23,13 @@ public struct AXNode {
 
     public var isNotification: Bool { subrole?.hasPrefix(BannerScanner.notificationSubrolePrefix) ?? false }
 
+    /// All notification elements in this subtree, including ones inside the open panel's list.
+    public func notifications() -> [AXNode] {
+        if isNotification { return [self] }
+        if subrole == "AXOpaqueProviderGrid" { return [] }
+        return children.flatMap { $0.notifications() }
+    }
+
     func first(where pred: (AXNode) -> Bool) -> AXNode? {
         if pred(self) { return self }
         for c in children { if let f = c.first(where: pred) { return f } }
@@ -40,11 +47,15 @@ public struct BannerCandidate {
     public var unlabeled: [String]
     public var closeAction: String?
     public var ref: AnyObject?
+    /// Hash of the visible text, to notice banners that update in place.
+    public var contentKey: String { ([desc] + labeled.keys.sorted().map { labeled[$0]! } + unlabeled).joined(separator: "\u{1f}") }
+    /// The snapshot this came from (for fixture capture).
+    public var node: AXNode?
 
     public init(bannerID: String, subrole: String, desc: String, labeled: [String: String], unlabeled: [String],
-                closeAction: String?, ref: AnyObject? = nil) {
+                closeAction: String?, ref: AnyObject? = nil, node: AXNode? = nil) {
         self.bannerID = bannerID; self.subrole = subrole; self.desc = desc; self.labeled = labeled
-        self.unlabeled = unlabeled; self.closeAction = closeAction; self.ref = ref
+        self.unlabeled = unlabeled; self.closeAction = closeAction; self.ref = ref; self.node = node
     }
 }
 
@@ -84,10 +95,15 @@ public enum BannerScanner {
             c.children.forEach(collect)
         }
         n.children.forEach(collect)
-        let close = n.actions.first { $0.hasPrefix("Name:Close") } ?? n.actions.first { $0.lowercased().contains("close") }
+        // Single banners have "Close". Stacks (several from one app) only offer "Clear All", which also clears
+        // that app's earlier items from Notification Center; it is used only for stacks.
+        let isStack = (n.subrole ?? "").hasSuffix("Stack")
+        let close = n.actions.first { $0.hasPrefix("Name:Close") }
+            ?? n.actions.first { $0.lowercased().contains("close") }
+            ?? (isStack ? n.actions.first { $0.hasPrefix("Name:Clear All") } : nil)
         let desc = n.desc ?? ""
         let id = (n.identifier?.isEmpty == false) ? n.identifier! : "desc:" + desc
         return BannerCandidate(bannerID: id, subrole: n.subrole ?? "", desc: desc, labeled: labeled,
-                               unlabeled: unlabeled, closeAction: close, ref: n.ref)
+                               unlabeled: unlabeled, closeAction: close, ref: n.ref, node: n)
     }
 }

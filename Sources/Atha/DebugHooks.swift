@@ -42,6 +42,8 @@ enum DebugHooks {
             write(["state=\(f.state.rawValue) score=\(String(format: "%.2f", f.score)) candidate=\(f.candidate.rawValue)",
                    "calendar=\(model.sampler.calendar.status) macFocus=\(model.sampler.macFocus.status) focused=\(model.sampler.macFocus.isFocused().map { "\($0)" } ?? "unavailable") calendarNow=\(model.sampler.calendar.snapshot())",
                    "sample: front=\(model.sampler.lastSample?.frontmostBundleID ?? "-") appCat=\(model.sampler.lastSample?.appCategory.rawValue ?? "-") tabCat=\(model.sampler.lastSample?.tabCategory?.rawValue ?? "-") private=\(model.sampler.lastSample?.privateWindow ?? false) idle=\(Int(model.sampler.lastSample?.secondsSinceInput ?? -1))"])
+        case "capture-history":
+            model.captureHistoryFixtures { n in write(["captured \(n) history items to \(FixtureCapture.directory.path)"]) }
         default:
             write(["unknown command \(cmd)"])
         }

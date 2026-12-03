@@ -24,6 +24,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var health = HealthTracker()
     @Published private(set) var now = Date()
     @Published private(set) var reviewRows: [StoredDecision] = []
+    var seenApps: [(app: String, count: Int)] { (try? store?.appCounts()) ?? [] }
     @Published var reviewFilter: DecisionFilter = .all { didSet { refreshReview() } }
     @Published var reviewVisible = false { didSet { if reviewVisible { refreshReview() } } }
 
@@ -97,6 +98,7 @@ final class AppModel: ObservableObject {
         }
         monitor.onBanner = { [weak self] c in
             guard let self else { return }
+            FixtureCapture.captureLive(c)
             Task { await self.processor.process(c) }
         }
         if axTrusted {
@@ -129,6 +131,10 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: pipeline
+
+    func captureHistoryFixtures(completion: @escaping (Int) -> Void) {
+        FixtureCapture.captureHistory(snapshot: { [weak self] in self?.monitor.snapshotWindows() ?? [] }, completion: completion)
+    }
 
     private func contextInputs() -> (AppSettings, (meeting: Bool, presenting: Bool), FocusEstimate, ActivitySample?) {
         (settings, (pretendMeeting, pretendPresenting), focus, sampler.lastSample)

@@ -14,6 +14,14 @@ public enum OperatingMode: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// Per-app override, keyed by the app name on the banner.
+public enum AppRule: String, Codable, CaseIterable, Sendable {
+    case alwaysShow, decide, alwaysHold
+    public var label: String {
+        switch self { case .alwaysShow: return "Always show"; case .decide: return "Let Atha decide"; case .alwaysHold: return "Always hold" }
+    }
+}
+
 public struct AppSettings: Codable, Equatable, Sendable {
     public var mode: OperatingMode = .shadow
     public var provider: ProviderKind = .ollama
@@ -28,6 +36,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var pausedUntil: Date?
     /// Categories that are never held (calendar soon, calls, security codes), with editable app lists.
     public var protection = ProtectionSettings()
+    /// App name -> rule. Apps not listed are decided by Atha.
+    public var appRules: [String: AppRule] = [:]
     public var vipSenders: [String] = []
     public var keywords: [String] = ["urgent", "on-call"]
     public var retentionDays: Int = 7
@@ -60,6 +70,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         retentionDays = (try? c.decodeIfPresent(Int.self, forKey: .retentionDays)) ?? d.retentionDays
         pausedUntil = try? c.decodeIfPresent(Date.self, forKey: .pausedUntil)
         protection = (try? c.decodeIfPresent(ProtectionSettings.self, forKey: .protection)) ?? d.protection
+        appRules = (try? c.decodeIfPresent([String: AppRule].self, forKey: .appRules)) ?? d.appRules
         if let m = try? c.decodeIfPresent(OperatingMode.self, forKey: .mode) {
             mode = m
         } else if let legacy = try? decoder.container(keyedBy: LegacyKeys.self).decodeIfPresent(Bool.self, forKey: .paused), legacy {
@@ -75,6 +86,14 @@ public struct AppSettings: Codable, Equatable, Sendable {
     }
 
     private enum LegacyKeys: String, CodingKey { case paused }
+
+    /// Case-insensitive lookup by the banner's app name (or its macOS source app).
+    public func appRule(for n: NotificationItem) -> AppRule {
+        for name in [n.app, n.sourceApp] {
+            if let r = appRules.first(where: { $0.key.caseInsensitiveCompare(name) == .orderedSame })?.value { return r }
+        }
+        return .decide
+    }
 
     /// The mode actually in force.
     public func effectiveMode(now: Date = Date()) -> OperatingMode {

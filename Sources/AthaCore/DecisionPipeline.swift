@@ -3,6 +3,7 @@ import Foundation
 /// SHOW/HOLD decision, in this order:
 ///   0. paused                  -> SHOW
 ///   1. protected (security codes, calls, calendar soon), VIPs, keywords -> SHOW (beats everything below)
+///   1b. per-app rule: always show -> SHOW, always hold -> HOLD
 ///   2. macOS Focus is on       -> SHOW: macOS already filtered, so whatever got through was allowed by you
 ///   3. presenting / sharing    -> HOLD without an LLM call (your screen is visible to others)
 ///   4. classifier              -> importance (+1 if related to the current task) vs the focus threshold
@@ -40,6 +41,11 @@ public struct DecisionPipeline: Sendable {
         let rules = RuleEngine(vipSenders: settings.vipSenders, keywords: settings.keywords)
         if let reason = rules.alwaysShowReason(for: n) {
             return make(.show, importance: 10, reason, .rule)
+        }
+        switch settings.appRule(for: n) {
+        case .alwaysShow: return make(.show, "\(n.app) is set to always show", .rule)
+        case .alwaysHold: return make(.hold, "\(n.app) is set to always hold", .rule)
+        case .decide: break
         }
         if context.macFocusOn == true {
             return make(.show, "Allowed through your macOS Focus", .rule)

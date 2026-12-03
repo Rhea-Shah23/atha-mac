@@ -147,3 +147,24 @@ final class FailOpenTests: XCTestCase {
         XCTAssertEqual(s.effectiveMode(now: now.addingTimeInterval(3601)), .active, "expires on its own")
     }
 }
+
+final class AppRuleTests: XCTestCase {
+    func n(_ app: String, _ body: String) -> NotificationItem { NotificationItem(sourceApp: app, app: app, title: "", body: body) }
+
+    func testPerAppRulesAndOrdering() async {
+        var s = AppSettings()
+        s.appRules = ["linkedin": .alwaysHold, "Mail": .alwaysShow]
+        let mock = MockProvider(json: #"{"action":"show","importance":9,"reason":"x"}"#)
+        let p = DecisionPipeline(settings: s, provider: mock)
+        let held = await p.decide(n("LinkedIn", "Jobs for you"), context: ContextSnapshot())
+        XCTAssertEqual(held.action, .hold, "case-insensitive app match")
+        let shown = await p.decide(n("Mail", "Newsletter"), context: ContextSnapshot(presentingReason: "mirroring"))
+        XCTAssertEqual(shown.action, .show, "always show beats the presenting fast path")
+        let code = await p.decide(n("LinkedIn", "Your verification code is 112233"), context: ContextSnapshot())
+        XCTAssertEqual(code.action, .show, "protected categories beat always hold")
+        var vip = s; vip.vipSenders = ["Dana"]
+        let fromVIP = await DecisionPipeline(settings: vip, provider: mock).decide(n("LinkedIn", "Dana sent you a message"), context: ContextSnapshot())
+        XCTAssertEqual(fromVIP.action, .show, "VIPs beat always hold")
+        XCTAssertEqual(mock.calls, 0)
+    }
+}

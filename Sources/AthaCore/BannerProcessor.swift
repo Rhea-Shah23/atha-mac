@@ -33,6 +33,9 @@ public final class BannerProcessor {
     public var onDismissResult: ((Bool) -> Void)?
     /// Overridable for tests.
     public var deadline: TimeInterval = AppSettings.decisionDeadline
+    /// Banners that update in place within this window keep their earlier decision (no new LLM call).
+    public static let updateWindow: TimeInterval = 30
+    private var recentDecisions: [String: (at: Date, decision: Decision)] = [:]
 
     public init(store: Store?, log: AthaLog? = AthaLog.shared, settings: @escaping () -> AppSettings,
                 provider: @escaping () -> ClassifierProvider?, context: @escaping @Sendable () async -> ContextSnapshot,
@@ -58,19 +61,29 @@ public final class BannerProcessor {
         let pipeline = DecisionPipeline(settings: settings, provider: provider())
         // Context and decision share one hard deadline; anything slower is shown.
         let contextFn = context, screenshotFn = screenshot
-        let ctx: ContextSnapshot
-        let decision: Decision
-        do {
-            (ctx, decision) = try await withTimeout(deadline) {
-                let ctx = await contextFn()
-                return (ctx, await pipeline.decide(item, context: ctx, screenshot: screenshotFn))
+        var ctx: ContextSnapshot
+        var decision: Decision
+        recentDecisions = recentDecisions.filter { detectedAt.timeIntervalSince($0.value.at) < Self.updateWindow }
+        if let prior = recentDecisions[c.bannerID] {
+            // Same banner, new text (a download finishing, a message edited): keep the decision steady.
+            ctx = (try? await withTimeout(deadline) { await contextFn() }) ?? ContextSnapshot()
+            decision = prior.decision
+            decision.reason = "Updated in place; keeping the decision from \(Int(detectedAt.timeIntervalSince(prior.at)))s ago. \(prior.decision.reason)"
+            decision.latencyMs = 0
+        } else {
+            do {
+                (ctx, decision) = try await withTimeout(deadline) {
+                    let ctx = await contextFn()
+                    return (ctx, await pipeline.decide(item, context: ctx, screenshot: screenshotFn))
+                }
+            } catch {
+                ctx = ContextSnapshot()
+                decision = Decision(action: .show, reason: "No decision within \(String(format: "%.1f", deadline))s; showing by default",
+                                    source: .fallback, latencyMs: Int(deadline * 1000))
             }
-        } catch {
-            ctx = ContextSnapshot()
-            decision = Decision(action: .show, reason: "No decision within \(String(format: "%.1f", deadline))s; showing by default",
-                                source: .fallback, latencyMs: Int(deadline * 1000))
         }
 
+        if decision.source != .paused { recentDecisions[c.bannerID] = (detectedAt, decision) }
         var dismissed: Bool?
         if decision.action == .hold && mode == .active {
             dismissed = c.closeAction == nil ? false : dismiss(c)

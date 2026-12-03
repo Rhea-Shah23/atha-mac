@@ -1,0 +1,42 @@
+{
+  "capturedAt": "2026-12-03",
+  "expect": {
+    "app": "Login Items",
+    "hasBody": true,
+    "hasCloseAction": true,
+    "hasSubtitle": false,
+    "hasTitle": true,
+    "parses": true,
+    "timeSensitive": false
+  },
+  "macOS": "Version 26.6.2 (Build 25G83)",
+  "node": {
+    "actions": [
+      "AXPress",
+      "Name:Show Details",
+      "Name:Close"
+    ],
+    "children": [
+      {
+        "actions": [],
+        "children": [],
+        "identifier": "title",
+        "role": "AXStaticText",
+        "value": "title-1"
+      },
+      {
+        "actions": [],
+        "children": [],
+        "identifier": "body",
+        "role": "AXStaticText",
+        "value": "body-1"
+      }
+    ],
+    "desc": "Login Items, title-1, body-1",
+    "identifier": "id-1",
+    "role": "AXGroup",
+    "subrole": "AXNotificationCenterAlert"
+  },
+  "note": "AXNotificationCenterAlert",
+  "origin": "history"
+}

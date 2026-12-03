@@ -43,12 +43,22 @@ public enum NotificationParser {
     /// The AX description is "<App>, <title>, <subtitle>, <body>[, stacked][, from iPhone]".
     /// App names can contain commas, so locate the first text rather than splitting.
     static func sourceApp(desc: String, firstText: String) -> String {
-        if let r = desc.range(of: ", " + firstText) {
-            let app = String(desc[..<r.lowerBound]).trimmingCharacters(in: .whitespaces)
-            if !app.isEmpty { return app }
+        let app = clean(rawAppPrefix(desc: desc, firstText: firstText))
+        return app.isEmpty ? "Unknown" : app
+    }
+
+    /// The app part of the description exactly as written (invisible marks included).
+    static func rawAppPrefix(desc: String, firstText: String) -> String {
+        if let r = desc.range(of: ", " + firstText), r.lowerBound > desc.startIndex {
+            return String(desc[..<r.lowerBound])
         }
-        let first = desc.components(separatedBy: ", ").first?.trimmingCharacters(in: .whitespaces) ?? ""
-        return first.isEmpty ? "Unknown" : first
+        return desc.components(separatedBy: ", ").first ?? ""
+    }
+
+    /// Invisible direction marks show up in some app names (WhatsApp is "\u{200E}WhatsApp" on macOS 26).
+    static let invisibles = CharacterSet(charactersIn: "\u{200B}\u{200C}\u{200D}\u{200E}\u{200F}\u{202A}\u{202B}\u{202C}\u{202D}\u{202E}\u{2066}\u{2067}\u{2068}\u{2069}\u{FEFF}")
+    static func clean(_ s: String) -> String {
+        String(String.UnicodeScalarView(s.unicodeScalars.filter { !invisibles.contains($0) })).trimmingCharacters(in: .whitespaces)
     }
 
     static func looksLikeTimestamp(_ s: String) -> Bool {
