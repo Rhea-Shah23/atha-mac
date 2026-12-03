@@ -128,7 +128,6 @@ struct ContextView: View {
             if let c = model.context {
                 LabeledContent("Mode", value: c.mode.rawValue.capitalized + (c.overridden ? " (Debug override)" : ""))
                 LabeledContent("Frontmost app", value: c.frontmostApp ?? "–")
-                LabeledContent("Window title", value: c.windowTitle ?? "–")
                 LabeledContent("Meeting", value: c.meetingApp ?? "none detected")
                 LabeledContent("Screen sharing", value: c.screenSharingReason ?? "none detected")
                 LabeledContent("Presenting", value: c.presentingReason ?? "no")

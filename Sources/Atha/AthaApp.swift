@@ -39,6 +39,15 @@ struct MenuContent: View {
         Button("Open Digest (\(model.held.count) held)") { show("digest") }
             .keyboardShortcut("d")
         Toggle("Pause Atha", isOn: $model.settings.paused)
+        if DevMode.isOn { developerMenus }
+        Divider()
+        Button("Settings…") { show("settings") }
+            .keyboardShortcut(",")
+        Button("Quit Atha") { NSApp.terminate(nil) }
+            .keyboardShortcut("q")
+    }
+
+    @ViewBuilder private var developerMenus: some View {
         Menu("Simulate Notification") {
             ForEach(Simulator.lowImportance) { s in Button(s.label) { Simulator.fire(s) } }
             Button(Simulator.normalDM.label) { Simulator.fire(Simulator.normalDM) }
@@ -62,11 +71,6 @@ struct MenuContent: View {
             Divider()
             Button("Open Log Folder") { NSWorkspace.shared.open(AthaLog.shared.directory) }
         }
-        Divider()
-        Button("Settings…") { show("settings") }
-            .keyboardShortcut(",")
-        Button("Quit Atha") { NSApp.terminate(nil) }
-            .keyboardShortcut("q")
     }
 
     private var firstVIP: String? {

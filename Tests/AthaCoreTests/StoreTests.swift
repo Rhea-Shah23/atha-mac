@@ -1,3 +1,4 @@
+import SQLite3
 import XCTest
 @testable import AthaCore
 
@@ -43,6 +44,37 @@ final class StoreTests: XCTestCase {
         try store.record(fresh, decision: Decision(action: .hold, reason: "x", source: .fastPath), context: nil)
         XCTAssertEqual(try store.purge(olderThanDays: 7), 1)
         XCTAssertEqual(try store.recent().map(\.notification.body), ["fresh"])
+    }
+
+    func testMigrationsRunAndScrubWindowTitles() throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("atha-migrate-\(UUID()).sqlite").path
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        do {
+            let s = try Store(path: path)
+            XCTAssertEqual(s.schemaVersion, Store.migrations.count)
+        }
+        // Simulate a v0 database row that still carries a window title.
+        var db: OpaquePointer?
+        sqlite3_open(path, &db)
+        sqlite3_exec(db, """
+            PRAGMA user_version = 0;
+            INSERT INTO notifications VALUES ('n1','b',0,'Chrome','Chrome','t','','b',0,'shown',NULL);
+            INSERT INTO decisions (notification_id, decided_at, action, reason, source, latency_ms, context_json)
+              VALUES ('n1', 0, 'show', 'r', 'classifier', 1, '{"frontmostApp":"Chrome","windowTitle":"Secret page","externalDisplays":0,"mirrored":false,"hasScreenshot":false,"overridden":false}');
+            """, nil, nil, nil)
+        sqlite3_close(db)
+        let s = try Store(path: path)
+        let row = try XCTUnwrap(s.recent().first)
+        XCTAssertEqual(row.context?.frontmostApp, "Chrome")
+        XCTAssertEqual(s.schemaVersion, Store.migrations.count)
+        sqlite3_open(path, &db)
+        var stmt: OpaquePointer?
+        sqlite3_prepare_v2(db, "SELECT context_json FROM decisions", -1, &stmt, nil)
+        XCTAssertEqual(sqlite3_step(stmt), SQLITE_ROW)
+        let json = String(cString: sqlite3_column_text(stmt, 0))
+        sqlite3_finalize(stmt); sqlite3_close(db)
+        XCTAssertFalse(json.contains("windowTitle"))
+        XCTAssertFalse(json.contains("Secret page"))
     }
 
     func testSpecialCharactersRoundTrip() throws {

@@ -1,6 +1,8 @@
 import Foundation
 
 /// Plain-text debug log plus a JSON-lines decision audit log, both under ~/Library/Logs/Atha.
+/// Logs hold counts, timing and decisions only: never notification text, window titles, URLs or keystrokes.
+/// Notification content lives only in the SQLite database (for the Review window) under the retention limit.
 public final class AthaLog: @unchecked Sendable {
     public static let shared = AthaLog()
     public let directory: URL
@@ -39,9 +41,9 @@ public final class AthaLog: @unchecked Sendable {
 
     public func decision(_ n: NotificationItem, _ d: Decision, context: ContextSnapshot?, dismissed: Bool?, totalMs: Int? = nil) {
         var obj: [String: Any] = [
-            "ts": stamp.string(from: Date()), "app": n.app, "source_app": n.sourceApp, "title": n.title,
-            "subtitle": n.subtitle, "body": n.body, "action": d.action.rawValue, "reason": d.reason,
-            "source": d.source.rawValue, "latency_ms": d.latencyMs,
+            "ts": stamp.string(from: Date()), "id": n.id.uuidString, "app": n.app, "source_app": n.sourceApp,
+            "text_chars": n.title.count + n.subtitle.count + n.body.count,
+            "action": d.action.rawValue, "source": d.source.rawValue, "latency_ms": d.latencyMs,
         ]
         if let i = d.importance { obj["importance"] = i }
         if let p = d.provider { obj["provider"] = p }

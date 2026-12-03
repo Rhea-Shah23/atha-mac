@@ -74,12 +74,13 @@ final class AppModel: ObservableObject {
 
     private func handle(_ c: BannerCandidate) {
         let detectedAt = Date()
-        guard let item = NotificationParser.parse(c, now: detectedAt) else {
-            log.debug("detect: UNRECOGNIZED banner format, leaving it visible. subrole=\(c.subrole) desc=\(c.desc.debugDescription) texts=\(c.labeled) \(c.unlabeled)")
+        guard let item = NotificationParser.parse(c, now: detectedAt, remapSimulated: DevMode.isOn) else {
+            // Structure only, no text: which labeled fields exist and how many unlabeled texts there were.
+            log.debug("detect: UNRECOGNIZED banner format, leaving it visible. subrole=\(c.subrole) fields=\(c.labeled.keys.sorted()) unlabeled=\(c.unlabeled.count) desc_chars=\(c.desc.count)")
             return
         }
         if item.sourceApp == "Atha" { return } // our own re-delivered (released) notifications
-        log.debug("detect: [\(c.subrole)] app=\(item.app.debugDescription) source=\(item.sourceApp.debugDescription) title=\(item.title.debugDescription) subtitle=\(item.subtitle.debugDescription) body=\(item.body.debugDescription) id=\(c.bannerID)")
+        log.debug("detect: [\(c.subrole)] app=\(item.app.debugDescription) source=\(item.sourceApp.debugDescription) chars=\(item.title.count)/\(item.subtitle.count)/\(item.body.count) id=\(item.id.uuidString.prefix(8))")
 
         let settings = self.settings
         let pipeline = DecisionPipeline(settings: settings, provider: provider)
@@ -91,7 +92,7 @@ final class AppModel: ObservableObject {
             var dismissed: Bool?
             if decision.action == .hold { dismissed = self.monitor.dismiss(c) }
             let total = Int(Date().timeIntervalSince(detectedAt) * 1000)
-            self.log.debug("decide: \(decision.action.rawValue.uppercased()) [\(decision.source.rawValue)] \(item.app): \(decision.reason) | importance=\(decision.importance.map(String.init) ?? "-") llm/pipeline=\(decision.latencyMs)ms detect->done=\(total)ms\(dismissed.map { " dismissed=\($0)" } ?? "")")
+            self.log.debug("decide: \(decision.action.rawValue.uppercased()) [\(decision.source.rawValue)] \(item.app) id=\(item.id.uuidString.prefix(8)) importance=\(decision.importance.map(String.init) ?? "-") llm/pipeline=\(decision.latencyMs)ms detect->done=\(total)ms\(dismissed.map { " dismissed=\($0)" } ?? "")")
             self.log.decision(item, decision, context: ctx, dismissed: dismissed, totalMs: total)
             do { try self.store?.record(item, decision: decision, context: ctx) } catch { self.log.debug("store: \(error)") }
             self.context = ctx
@@ -104,7 +105,8 @@ final class AppModel: ObservableObject {
         let t0 = Date()
         let signals = ContextDetector.gatherSignals()
         if logSignals {
-            AthaLog.shared.debug("context: \(Int(Date().timeIntervalSince(t0) * 1000))ms front=\(signals.frontmostBundleID ?? "-") title=\((signals.frontmostWindowTitle ?? "").debugDescription) covers=\(signals.frontmostWindowCoversScreen) mic=\(signals.micInUse) displays=\(signals.displays.map { "\($0.isBuiltin ? "builtin" : "external")\($0.inMirrorSet ? "+mirror" : "")" }) windows=\(signals.windows.map { "\($0.bundleID): \($0.title.debugDescription)" })")
+            // Bundle ids and counts only: window titles can be page titles and are never logged.
+            AthaLog.shared.debug("context: \(Int(Date().timeIntervalSince(t0) * 1000))ms front=\(signals.frontmostBundleID ?? "-") covers=\(signals.frontmostWindowCoversScreen) mic=\(signals.micInUse) displays=\(signals.displays.map { "\($0.isBuiltin ? "builtin" : "external")\($0.inMirrorSet ? "+mirror" : "")" }) watched_windows=\(signals.windows.count)")
         }
         var ctx = ContextEvaluator.evaluate(signals,
                                             externalDisplayMeansPresenting: settings.externalDisplayMeansPresenting)
@@ -156,7 +158,7 @@ final class AppModel: ObservableObject {
 
     func release(_ d: StoredDecision) {
         try? store?.setStatus(notificationID: d.notification.id, .released)
-        log.debug("release: \(d.notification.app) \(d.notification.title)")
+        log.debug("release: \(d.notification.app) id=\(d.notification.id.uuidString.prefix(8))")
         let n = d.notification
         let center = UNUserNotificationCenter.current()
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in

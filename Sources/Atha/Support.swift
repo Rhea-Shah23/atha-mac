@@ -3,6 +3,14 @@ import AthaCore
 import Foundation
 import Security
 
+/// Developer mode exposes the simulate/pretend tools and the Script Editor remapping used for demos.
+/// Off by default. Turn on with `defaults write com.atha.mac developerMode -bool true` or `scripts/build.sh --dev`.
+enum DevMode {
+    static var isOn: Bool {
+        UserDefaults.standard.bool(forKey: "developerMode") || ProcessInfo.processInfo.environment["ATHA_DEV"] == "1"
+    }
+}
+
 /// Anthropic API key in the login Keychain, with ANTHROPIC_API_KEY as a development fallback.
 enum Keychain {
     static let service = "com.atha.mac"
@@ -37,7 +45,7 @@ enum Keychain {
     }
 }
 
-/// Fires real banners through osascript so the whole path (banner -> AX -> decision -> dismissal) runs.
+/// Developer mode only. Fires real banners through osascript so the whole path (banner -> AX -> decision -> dismissal) runs.
 /// macOS attributes these to Script Editor; NotificationParser maps title -> app and subtitle -> sender.
 enum Simulator {
     struct Scenario: Identifiable {

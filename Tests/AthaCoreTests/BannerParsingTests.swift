@@ -52,7 +52,10 @@ final class BannerParsingTests: XCTestCase {
 
     func testSimulatedBannerMapsTitleToApp() throws {
         guard case .banners(let found) = BannerScanner.scan(windows: [liveBannerWindow(slackBanner)]) else { return XCTFail() }
-        let n = try XCTUnwrap(NotificationParser.parse(found[0]))
+        let plain = try XCTUnwrap(NotificationParser.parse(found[0]))
+        XCTAssertEqual(plain.app, "Script Editor", "no remapping outside developer mode")
+        XCTAssertEqual(plain.title, "Slack")
+        let n = try XCTUnwrap(NotificationParser.parse(found[0], remapSimulated: true))
         XCTAssertEqual(n.sourceApp, "Script Editor")
         XCTAssertEqual(n.app, "Slack")
         XCTAssertEqual(n.title, "Priya")

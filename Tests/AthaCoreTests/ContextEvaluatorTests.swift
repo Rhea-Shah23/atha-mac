@@ -81,7 +81,7 @@ final class ContextEvaluatorTests: XCTestCase {
     }
 
     func testPromptDescription() {
-        let c = ContextSnapshot(frontmostApp: "Zoom", windowTitle: "Zoom Meeting", meetingApp: "Zoom")
+        let c = ContextSnapshot(frontmostApp: "Zoom", meetingApp: "Zoom")
         XCTAssertTrue(c.promptDescription.contains("Mode: meeting"))
         XCTAssertTrue(c.promptDescription.contains("In a meeting (Zoom)"))
     }

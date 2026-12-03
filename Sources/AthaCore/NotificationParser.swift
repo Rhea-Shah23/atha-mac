@@ -2,13 +2,13 @@ import Foundation
 
 public enum NotificationParser {
     /// `osascript -e 'display notification ...'` banners are attributed by macOS to Script Editor.
-    /// For simulation, Atha treats their title as the app and the subtitle as the title (sender),
+    /// In developer mode only, Atha treats their title as the app and the subtitle as the title (sender),
     /// so `with title "Slack" subtitle "Priya"` behaves like a Slack message from Priya.
     public static let simulatedSourceApp = "Script Editor"
     static let ignoredLabels: Set<String> = ["TIME SENSITIVE"]
 
     /// Returns nil when the banner has no readable text: the caller logs it and leaves it alone (SHOW).
-    public static func parse(_ c: BannerCandidate, now: Date = Date()) -> NotificationItem? {
+    public static func parse(_ c: BannerCandidate, now: Date = Date(), remapSimulated: Bool = false) -> NotificationItem? {
         var title = c.labeled["title"] ?? ""
         var subtitle = c.labeled["subtitle"] ?? ""
         var body = c.labeled["body"] ?? ""
@@ -32,7 +32,7 @@ public enum NotificationParser {
         var item = NotificationItem(receivedAt: now, sourceApp: source, app: source, title: title,
                                     subtitle: subtitle, body: body, timeSensitive: timeSensitive,
                                     bannerID: c.bannerID)
-        if source == simulatedSourceApp, !title.isEmpty {
+        if remapSimulated, source == simulatedSourceApp, !title.isEmpty {
             item.app = title
             item.title = subtitle
             item.subtitle = ""

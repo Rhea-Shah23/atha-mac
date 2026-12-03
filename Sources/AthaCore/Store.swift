@@ -67,6 +67,32 @@ public final class Store: @unchecked Sendable {
             created_at REAL NOT NULL
         );
         """)
+        try migrate()
+    }
+
+    /// Ordered schema migrations, tracked with PRAGMA user_version. Append only; never edit a shipped one.
+    static let migrations: [String] = [
+        // 1: window titles used to be stored in the context; they can be page titles, so remove them.
+        "UPDATE decisions SET context_json = json_remove(context_json, '$.windowTitle') WHERE context_json IS NOT NULL;",
+    ]
+
+    public var schemaVersion: Int { (try? queue.sync { try scalarInt("PRAGMA user_version") }) ?? 0 }
+
+    private func migrate() throws {
+        try queue.sync {
+            let current = try scalarInt("PRAGMA user_version")
+            for (i, sql) in Self.migrations.enumerated() where i + 1 > current {
+                try execLocked("BEGIN")
+                do {
+                    try execLocked(sql)
+                    try execLocked("PRAGMA user_version = \(i + 1)")
+                    try execLocked("COMMIT")
+                } catch {
+                    try? execLocked("ROLLBACK")
+                    throw error
+                }
+            }
+        }
     }
 
     deinit { sqlite3_close(db) }

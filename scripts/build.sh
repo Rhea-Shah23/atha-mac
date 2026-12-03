@@ -3,16 +3,18 @@
 #   scripts/build.sh              release build, sign, relaunch
 #   scripts/build.sh --no-launch  build and sign only
 #   scripts/build.sh --debug      debug configuration
+#   scripts/build.sh --dev        launch in developer mode (simulate menu, pretend toggles)
 # Override the signing identity with ATHA_SIGN_IDENTITY="<name or SHA-1>" (use "-" for ad hoc).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-CONFIG=release; LAUNCH=1
+CONFIG=release; LAUNCH=1; DEV=0
 for arg in "$@"; do
   case "$arg" in
     --debug) CONFIG=debug ;;
     --no-launch) LAUNCH=0 ;;
+    --dev) DEV=1 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -51,6 +53,7 @@ codesign --verify --strict "$APP"
 echo "==> relaunching"
 pkill -x Atha 2>/dev/null && sleep 0.5 || true
 ENV_ARGS=()
-[[ -n "${ANTHROPIC_API_KEY:-}" ]] && ENV_ARGS=(--env "ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY")
+[[ -n "${ANTHROPIC_API_KEY:-}" ]] && ENV_ARGS+=(--env "ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY")
+[[ "$DEV" == 1 ]] && ENV_ARGS+=(--env "ATHA_DEV=1")
 open -n "$APP" "${ENV_ARGS[@]}"
 echo "==> Atha is running (menu bar). Logs: ~/Library/Logs/Atha/"

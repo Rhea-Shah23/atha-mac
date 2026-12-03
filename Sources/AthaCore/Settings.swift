@@ -22,8 +22,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var holdDuringMeetings: Bool = true
     /// Many people use an external monitor all day, so this is opt-in. Mirroring always counts.
     public var externalDisplayMeansPresenting: Bool = false
-    /// Classifier budget in seconds. On timeout the decision falls back to SHOW.
-    public var classifierTimeout: Double = 2.5
+    /// Classifier budget in seconds, capped at `maxClassifierTimeout`. On timeout the decision falls back to SHOW.
+    public var classifierTimeout: Double = 2.0
+    public static let maxClassifierTimeout: Double = 2.0
 
     public init() {}
 
@@ -43,7 +44,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         paused = (try? c.decodeIfPresent(Bool.self, forKey: .paused)) ?? d.paused
         holdDuringMeetings = (try? c.decodeIfPresent(Bool.self, forKey: .holdDuringMeetings)) ?? d.holdDuringMeetings
         externalDisplayMeansPresenting = (try? c.decodeIfPresent(Bool.self, forKey: .externalDisplayMeansPresenting)) ?? d.externalDisplayMeansPresenting
-        classifierTimeout = (try? c.decodeIfPresent(Double.self, forKey: .classifierTimeout)) ?? d.classifierTimeout
+        classifierTimeout = min(Self.maxClassifierTimeout, (try? c.decodeIfPresent(Double.self, forKey: .classifierTimeout)) ?? d.classifierTimeout)
     }
 
     /// Whether a screenshot may be captured and sent for the current provider.

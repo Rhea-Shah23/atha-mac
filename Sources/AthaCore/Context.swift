@@ -42,7 +42,7 @@ public enum ContextMode: String, Codable, Sendable { case normal, meeting, prese
 
 public struct ContextSnapshot: Codable, Sendable, Equatable {
     public var frontmostApp: String?
-    public var windowTitle: String?
+    // No window title: for browsers it is the page title, which Atha never stores or sends.
     public var meetingApp: String?          // non-nil when a meeting looks active
     public var presentingReason: String?    // non-nil when presenting / mirroring
     public var screenSharingReason: String? // non-nil when a meeting app looks like it is sharing
@@ -59,10 +59,10 @@ public struct ContextSnapshot: Codable, Sendable, Equatable {
         return meetingActive ? .meeting : .normal
     }
 
-    public init(frontmostApp: String? = nil, windowTitle: String? = nil, meetingApp: String? = nil,
+    public init(frontmostApp: String? = nil, meetingApp: String? = nil,
                 presentingReason: String? = nil, screenSharingReason: String? = nil, externalDisplays: Int = 0,
                 mirrored: Bool = false, hasScreenshot: Bool = false, overridden: Bool = false) {
-        self.frontmostApp = frontmostApp; self.windowTitle = windowTitle; self.meetingApp = meetingApp
+        self.frontmostApp = frontmostApp; self.meetingApp = meetingApp
         self.presentingReason = presentingReason; self.screenSharingReason = screenSharingReason
         self.externalDisplays = externalDisplays; self.mirrored = mirrored; self.hasScreenshot = hasScreenshot
         self.overridden = overridden
@@ -72,7 +72,6 @@ public struct ContextSnapshot: Codable, Sendable, Equatable {
     public var promptDescription: String {
         var parts: [String] = []
         parts.append("Frontmost app: \(frontmostApp ?? "unknown")")
-        if let t = windowTitle, !t.isEmpty { parts.append("Window title: \(t)") }
         parts.append("Mode: \(mode.rawValue)")
         if let m = meetingApp { parts.append("In a meeting (\(m))") }
         if let p = presentingReason { parts.append("Presenting: \(p)") }
@@ -104,8 +103,7 @@ public enum ContextEvaluator {
     }
 
     public static func evaluate(_ s: RawContextSignals, externalDisplayMeansPresenting: Bool) -> ContextSnapshot {
-        var snap = ContextSnapshot(frontmostApp: s.frontmostAppName ?? s.frontmostBundleID,
-                                   windowTitle: s.frontmostWindowTitle)
+        var snap = ContextSnapshot(frontmostApp: s.frontmostAppName ?? s.frontmostBundleID)
         let mirrored = s.displays.contains { $0.inMirrorSet }
         let external = s.displays.filter { !$0.isBuiltin && !$0.inMirrorSet }.count
         snap.mirrored = mirrored
