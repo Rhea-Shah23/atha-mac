@@ -1,0 +1,214 @@
+import Foundation
+import SQLite3
+
+public struct StoredDecision: Identifiable, Sendable, Equatable {
+    public var id: Int64
+    public var notification: NotificationItem
+    public var status: NotificationStatus
+    public var decision: Decision
+    public var decidedAt: Date
+    public var context: ContextSnapshot?
+    /// +1 / -1, or nil when the user has not rated this decision.
+    public var feedback: Int?
+}
+
+public enum StoreError: Error, CustomStringConvertible {
+    case sqlite(String)
+    public var description: String { if case .sqlite(let m) = self { return "sqlite: \(m)" }; return "sqlite" }
+}
+
+/// SQLite storage for notifications, decisions, and feedback. One connection on a serial queue.
+public final class Store: @unchecked Sendable {
+    private var db: OpaquePointer?
+    private let queue = DispatchQueue(label: "com.atha.mac.store")
+    private static let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+    /// Pass ":memory:" in tests.
+    public init(path: String) throws {
+        if path != ":memory:" {
+            try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent,
+                                                    withIntermediateDirectories: true)
+        }
+        guard sqlite3_open(path, &db) == SQLITE_OK else { throw StoreError.sqlite("open \(path)") }
+        try exec("""
+        PRAGMA journal_mode=WAL;
+        PRAGMA foreign_keys=ON;
+        CREATE TABLE IF NOT EXISTS notifications (
+            id TEXT PRIMARY KEY,
+            banner_id TEXT NOT NULL,
+            received_at REAL NOT NULL,
+            source_app TEXT NOT NULL,
+            app TEXT NOT NULL,
+            title TEXT NOT NULL,
+            subtitle TEXT NOT NULL,
+            body TEXT NOT NULL,
+            time_sensitive INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL,
+            released_at REAL
+        );
+        CREATE INDEX IF NOT EXISTS idx_notifications_status ON notifications(status, received_at);
+        CREATE TABLE IF NOT EXISTS decisions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            notification_id TEXT NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+            decided_at REAL NOT NULL,
+            action TEXT NOT NULL,
+            importance INTEGER,
+            reason TEXT NOT NULL,
+            source TEXT NOT NULL,
+            provider TEXT,
+            model TEXT,
+            latency_ms INTEGER NOT NULL,
+            context_json TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_decisions_notification ON decisions(notification_id);
+        CREATE TABLE IF NOT EXISTS feedback (
+            decision_id INTEGER PRIMARY KEY REFERENCES decisions(id) ON DELETE CASCADE,
+            rating INTEGER NOT NULL CHECK (rating IN (-1, 1)),
+            created_at REAL NOT NULL
+        );
+        """)
+    }
+
+    deinit { sqlite3_close(db) }
+
+    // MARK: writes
+
+    @discardableResult
+    public func record(_ n: NotificationItem, decision d: Decision, context: ContextSnapshot?, at date: Date = Date()) throws -> Int64 {
+        try queue.sync {
+            try execLocked("BEGIN")
+            do {
+                try run("""
+                INSERT OR REPLACE INTO notifications (id, banner_id, received_at, source_app, app, title, subtitle, body,
+                    time_sensitive, status) VALUES (?,?,?,?,?,?,?,?,?,?)
+                """, [n.id.uuidString, n.bannerID, n.receivedAt.timeIntervalSince1970, n.sourceApp, n.app, n.title,
+                      n.subtitle, n.body, n.timeSensitive ? 1 : 0, (d.action == .hold ? NotificationStatus.held : .shown).rawValue])
+                let ctx = context.flatMap { try? String(decoding: JSONEncoder().encode($0), as: UTF8.self) }
+                try run("""
+                INSERT INTO decisions (notification_id, decided_at, action, importance, reason, source, provider, model,
+                    latency_ms, context_json) VALUES (?,?,?,?,?,?,?,?,?,?)
+                """, [n.id.uuidString, date.timeIntervalSince1970, d.action.rawValue, d.importance, d.reason,
+                      d.source.rawValue, d.provider, d.model, d.latencyMs, ctx])
+                let id = sqlite3_last_insert_rowid(db)
+                try execLocked("COMMIT")
+                return id
+            } catch {
+                try? execLocked("ROLLBACK")
+                throw error
+            }
+        }
+    }
+
+    public func setStatus(notificationID: UUID, _ status: NotificationStatus, at date: Date = Date()) throws {
+        try queue.sync {
+            try run("UPDATE notifications SET status = ?, released_at = ? WHERE id = ?",
+                    [status.rawValue, status == .released ? date.timeIntervalSince1970 : nil, notificationID.uuidString])
+        }
+    }
+
+    /// Store a thumbs up (+1) or down (-1); nil clears it. Storage only, no learning yet.
+    public func setFeedback(decisionID: Int64, rating: Int?, at date: Date = Date()) throws {
+        try queue.sync {
+            if let rating {
+                try run("INSERT OR REPLACE INTO feedback (decision_id, rating, created_at) VALUES (?,?,?)",
+                        [decisionID, rating, date.timeIntervalSince1970])
+            } else {
+                try run("DELETE FROM feedback WHERE decision_id = ?", [decisionID])
+            }
+        }
+    }
+
+    /// Deletes notifications (and their decisions and feedback) older than `days`.
+    @discardableResult
+    public func purge(olderThanDays days: Int, now: Date = Date()) throws -> Int {
+        try queue.sync {
+            try run("DELETE FROM notifications WHERE received_at < ?",
+                    [now.addingTimeInterval(-Double(days) * 86_400).timeIntervalSince1970])
+            return Int(sqlite3_changes(db))
+        }
+    }
+
+    // MARK: reads
+
+    public func held() throws -> [StoredDecision] { try decisions(where: "n.status = 'held'", limit: 500) }
+    public func recent(limit: Int = 200) throws -> [StoredDecision] { try decisions(where: "1=1", limit: limit) }
+    public func heldCount() throws -> Int {
+        try queue.sync { try scalarInt("SELECT COUNT(*) FROM notifications WHERE status = 'held'") }
+    }
+
+    private func decisions(where clause: String, limit: Int) throws -> [StoredDecision] {
+        try queue.sync {
+            let sql = """
+            SELECT d.id, n.id, n.banner_id, n.received_at, n.source_app, n.app, n.title, n.subtitle, n.body,
+                   n.time_sensitive, n.status, d.decided_at, d.action, d.importance, d.reason, d.source, d.provider,
+                   d.model, d.latency_ms, d.context_json, f.rating
+            FROM decisions d JOIN notifications n ON n.id = d.notification_id
+            LEFT JOIN feedback f ON f.decision_id = d.id
+            WHERE \(clause) AND d.id = (SELECT MAX(id) FROM decisions WHERE notification_id = n.id)
+            ORDER BY d.decided_at DESC LIMIT \(limit)
+            """
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw err() }
+            defer { sqlite3_finalize(stmt) }
+            var out: [StoredDecision] = []
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                let s = stmt!
+                let n = NotificationItem(id: UUID(uuidString: text(s, 1)) ?? UUID(),
+                                         receivedAt: Date(timeIntervalSince1970: sqlite3_column_double(s, 3)),
+                                         sourceApp: text(s, 4), app: text(s, 5), title: text(s, 6), subtitle: text(s, 7),
+                                         body: text(s, 8), timeSensitive: sqlite3_column_int(s, 9) != 0,
+                                         bannerID: text(s, 2))
+                let d = Decision(action: Action(rawValue: text(s, 12)) ?? .show,
+                                 importance: sqlite3_column_type(s, 13) == SQLITE_NULL ? nil : Int(sqlite3_column_int(s, 13)),
+                                 reason: text(s, 14), source: DecisionSource(rawValue: text(s, 15)) ?? .fallback,
+                                 provider: optText(s, 16), model: optText(s, 17), latencyMs: Int(sqlite3_column_int(s, 18)))
+                let ctx = optText(s, 19).flatMap { try? JSONDecoder().decode(ContextSnapshot.self, from: Data($0.utf8)) }
+                out.append(StoredDecision(id: sqlite3_column_int64(s, 0), notification: n,
+                                          status: NotificationStatus(rawValue: text(s, 10)) ?? .shown, decision: d,
+                                          decidedAt: Date(timeIntervalSince1970: sqlite3_column_double(s, 11)),
+                                          context: ctx,
+                                          feedback: sqlite3_column_type(s, 20) == SQLITE_NULL ? nil : Int(sqlite3_column_int(s, 20))))
+            }
+            return out
+        }
+    }
+
+    // MARK: sqlite helpers (call only on `queue`)
+
+    private func exec(_ sql: String) throws { try queue.sync { try execLocked(sql) } }
+    private func execLocked(_ sql: String) throws {
+        guard sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else { throw err() }
+    }
+    private func err() -> StoreError { StoreError.sqlite(String(cString: sqlite3_errmsg(db))) }
+
+    private func run(_ sql: String, _ params: [Any?]) throws {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw err() }
+        defer { sqlite3_finalize(stmt) }
+        for (i, p) in params.enumerated() {
+            let idx = Int32(i + 1)
+            switch p {
+            case nil: sqlite3_bind_null(stmt, idx)
+            case let v as Int: sqlite3_bind_int64(stmt, idx, Int64(v))
+            case let v as Int64: sqlite3_bind_int64(stmt, idx, v)
+            case let v as Double: sqlite3_bind_double(stmt, idx, v)
+            case let v as String: sqlite3_bind_text(stmt, idx, v, -1, Self.SQLITE_TRANSIENT)
+            default: sqlite3_bind_text(stmt, idx, "\(p!)", -1, Self.SQLITE_TRANSIENT)
+            }
+        }
+        guard sqlite3_step(stmt) == SQLITE_DONE else { throw err() }
+    }
+
+    private func scalarInt(_ sql: String) throws -> Int {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw err() }
+        defer { sqlite3_finalize(stmt) }
+        return sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int64(stmt, 0)) : 0
+    }
+
+    private func text(_ s: OpaquePointer, _ i: Int32) -> String { optText(s, i) ?? "" }
+    private func optText(_ s: OpaquePointer, _ i: Int32) -> String? {
+        guard let c = sqlite3_column_text(s, i) else { return nil }
+        return String(cString: c)
+    }
+}
