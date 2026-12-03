@@ -58,4 +58,6 @@ public struct Decision: Codable, Sendable, Equatable {
 
 public enum NotificationStatus: String, Codable, Sendable {
     case pending, shown, held, released
+    /// Shadow mode decided HOLD but left the banner on screen.
+    case wouldHold = "would_hold"
 }

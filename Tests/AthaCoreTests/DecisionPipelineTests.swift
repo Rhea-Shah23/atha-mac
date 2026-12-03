@@ -51,7 +51,7 @@ final class DecisionPipelineTests: XCTestCase {
 
     func testPausedBeatsEverything() async {
         let mock = MockProvider(json: holdJSON)
-        let d = await DecisionPipeline(settings: settings { $0.paused = true }, provider: mock).decide(promo, context: presenting)
+        let d = await DecisionPipeline(settings: settings { $0.mode = .paused }, provider: mock).decide(promo, context: presenting)
         XCTAssertEqual(d.action, .show); XCTAssertEqual(d.source, .paused); XCTAssertEqual(mock.calls, 0)
     }
 

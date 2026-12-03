@@ -11,12 +11,16 @@ struct AthaApp: App {
             MenuContent(model: model)
         } label: {
             Image(systemName: model.menuIcon)
-            if !model.held.isEmpty { Text("\(model.held.count)") }
+            if model.settings.effectiveMode() == .active, !model.held.isEmpty { Text("\(model.held.count)") }
         }
         Window("Atha Digest", id: "digest") {
             DigestView(model: model)
         }
         .defaultSize(width: 680, height: 600)
+        Window("Atha Review", id: "review") {
+            ReviewView(model: model)
+        }
+        .defaultSize(width: 1080, height: 640)
         Window("Atha Settings", id: "settings") {
             SettingsView(model: model)
         }
@@ -36,9 +40,17 @@ struct MenuContent: View {
         Text(model.statusLine)
         Text("Classifier: \(model.providerLine)")
         Divider()
+        Picker("Mode", selection: $model.settings.mode) {
+            Text("Shadow: decide and log, never hide").tag(OperatingMode.shadow)
+            Text("Active: hide held banners").tag(OperatingMode.active)
+            Text("Paused: show everything").tag(OperatingMode.paused)
+        }
+        .pickerStyle(.inline)
+        Divider()
+        Button("Review Decisions…") { show("review") }
+            .keyboardShortcut("r")
         Button("Open Digest (\(model.held.count) held)") { show("digest") }
             .keyboardShortcut("d")
-        Toggle("Pause Atha", isOn: $model.settings.paused)
         if DevMode.isOn { developerMenus }
         Divider()
         Button("Settings…") { show("settings") }

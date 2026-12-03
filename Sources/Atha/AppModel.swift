@@ -19,8 +19,13 @@ final class AppModel: ObservableObject {
     @Published var pretendPresenting = false
     @Published var digestVisible = false { didSet { if digestVisible { refreshSummaries() } } }
 
+    @Published private(set) var reviewRows: [StoredDecision] = []
+    @Published var reviewFilter: DecisionFilter = .all { didSet { refreshReview() } }
+    @Published var reviewVisible = false { didSet { if reviewVisible { refreshReview() } } }
+
     let store: Store?
     private let monitor = BannerMonitor()
+    private var processor: BannerProcessor!
     private let log = AthaLog.shared
     private var provider: ClassifierProvider?
     private var summaryKeys: [String: String] = [:]
@@ -47,7 +52,26 @@ final class AppModel: ObservableObject {
         refresh()
         scheduleWarmUp(delay: 0)
 
-        monitor.onBanner = { [weak self] c in self?.handle(c) }
+        processor = BannerProcessor(
+            store: store,
+            settings: { [unowned self] in self.settings },
+            provider: { [unowned self] in self.provider },
+            context: { [weak self] in
+                guard let me = self else { return ContextSnapshot() }
+                let (settings, pretend) = await me.contextInputs()
+                return await Task.detached { Self.currentContext(settings: settings, pretend: pretend, logSignals: true) }.value
+            },
+            dismiss: { [unowned self] c in self.monitor.dismiss(c) })
+        processor.screenshot = { await ContextDetector.captureFrontmostWindow() }
+        processor.remapSimulated = DevMode.isOn
+        processor.onOutcome = { [weak self] o in
+            self?.context = o.context
+            self?.refresh()
+        }
+        monitor.onBanner = { [weak self] c in
+            guard let self else { return }
+            Task { await self.processor.process(c) }
+        }
         if axTrusted {
             monitor.start()
         } else {
@@ -72,32 +96,8 @@ final class AppModel: ObservableObject {
 
     // MARK: pipeline
 
-    private func handle(_ c: BannerCandidate) {
-        let detectedAt = Date()
-        guard let item = NotificationParser.parse(c, now: detectedAt, remapSimulated: DevMode.isOn) else {
-            // Structure only, no text: which labeled fields exist and how many unlabeled texts there were.
-            log.debug("detect: UNRECOGNIZED banner format, leaving it visible. subrole=\(c.subrole) fields=\(c.labeled.keys.sorted()) unlabeled=\(c.unlabeled.count) desc_chars=\(c.desc.count)")
-            return
-        }
-        if item.sourceApp == "Atha" { return } // our own re-delivered (released) notifications
-        log.debug("detect: [\(c.subrole)] app=\(item.app.debugDescription) source=\(item.sourceApp.debugDescription) chars=\(item.title.count)/\(item.subtitle.count)/\(item.body.count) id=\(item.id.uuidString.prefix(8))")
-
-        let settings = self.settings
-        let pipeline = DecisionPipeline(settings: settings, provider: provider)
-        let pretend = (meeting: pretendMeeting, presenting: pretendPresenting)
-        Task {
-            let ctx = await Task.detached { Self.currentContext(settings: settings, pretend: pretend, logSignals: true) }.value
-            let decision = await pipeline.decide(item, context: ctx,
-                                                 screenshot: { await ContextDetector.captureFrontmostWindow() })
-            var dismissed: Bool?
-            if decision.action == .hold { dismissed = self.monitor.dismiss(c) }
-            let total = Int(Date().timeIntervalSince(detectedAt) * 1000)
-            self.log.debug("decide: \(decision.action.rawValue.uppercased()) [\(decision.source.rawValue)] \(item.app) id=\(item.id.uuidString.prefix(8)) importance=\(decision.importance.map(String.init) ?? "-") llm/pipeline=\(decision.latencyMs)ms detect->done=\(total)ms\(dismissed.map { " dismissed=\($0)" } ?? "")")
-            self.log.decision(item, decision, context: ctx, dismissed: dismissed, totalMs: total)
-            do { try self.store?.record(item, decision: decision, context: ctx) } catch { self.log.debug("store: \(error)") }
-            self.context = ctx
-            self.refresh()
-        }
+    private func contextInputs() -> (AppSettings, (meeting: Bool, presenting: Bool)) {
+        (settings, (pretendMeeting, pretendPresenting))
     }
 
     nonisolated static func currentContext(settings: AppSettings, pretend: (meeting: Bool, presenting: Bool),
@@ -131,7 +131,15 @@ final class AppModel: ObservableObject {
         held = (try? store.held()) ?? []
         recent = (try? store.recent(limit: 150)) ?? []
         if digestVisible { refreshSummaries() }
+        if reviewVisible { refreshReview() }
     }
+
+    func refreshReview() {
+        reviewRows = (try? store?.decisions(reviewFilter, limit: 1000)) ?? []
+    }
+
+    /// Right/wrong marks for the Review window. Tapping the same mark again clears it.
+    func mark(_ d: StoredDecision, right: Bool) { setFeedback(d, rating: right ? 1 : -1) }
 
     var heldGroups: [(app: String, items: [StoredDecision])] {
         Dictionary(grouping: held, by: { $0.notification.app })
@@ -206,7 +214,7 @@ final class AppModel: ObservableObject {
         if settings.screenshotsEnabled && !old.screenshotsEnabled && !ContextDetector.screenRecordingGranted {
             CGRequestScreenCaptureAccess()
         }
-        if old.paused != settings.paused { log.debug("settings: paused=\(settings.paused)") }
+        if old.mode != settings.mode { log.debug("settings: mode=\(settings.mode.rawValue)") }
     }
 
     static func makeProvider(_ s: AppSettings) -> ClassifierProvider {
@@ -227,7 +235,7 @@ final class AppModel: ObservableObject {
     /// Runs one classification on a fixed sample with a neutral context, for the Settings "Test" button.
     func testClassifier() async -> String {
         var s = settings
-        s.paused = false; s.vipSenders = []; s.keywords = []
+        s.mode = .shadow; s.vipSenders = []; s.keywords = []
         let sample = NotificationItem(sourceApp: "Shopping", app: "Shopping", title: "", body: "Flash sale! 30% off sneakers ends tonight")
         let d = await DecisionPipeline(settings: s, provider: provider).decide(sample, context: ContextSnapshot(frontmostApp: "Xcode"))
         return "\(d.action.rawValue.uppercased()) (importance \(d.importance.map(String.init) ?? "-"), \(d.latencyMs) ms, \(d.source.rawValue)): \(d.reason)"
@@ -254,11 +262,13 @@ final class AppModel: ObservableObject {
 
     var statusLine: String {
         if !axTrusted { return "Needs Accessibility permission" }
-        if settings.paused { return "Paused: everything shows" }
+        let mode = settings.effectiveMode()
+        if mode == .paused { return "Paused: everything shows" }
+        let prefix = mode == .shadow ? "Shadow (logging only, nothing hidden)" : "Active"
         switch context?.mode ?? .normal {
-        case .normal: return "Active · normal mode"
-        case .meeting: return "Active · in a meeting (\(context?.meetingApp ?? ""))"
-        case .presenting: return "Active · presenting: holding all"
+        case .normal: return prefix
+        case .meeting: return "\(prefix) · meeting (\(context?.meetingApp ?? ""))"
+        case .presenting: return "\(prefix) · presenting"
         }
     }
 
@@ -268,7 +278,10 @@ final class AppModel: ObservableObject {
 
     var menuIcon: String {
         if !axTrusted { return "exclamationmark.triangle" }
-        if settings.paused { return "bell.slash" }
-        return held.isEmpty ? "bell" : "bell.badge"
+        switch settings.effectiveMode() {
+        case .paused: return "bell.slash"
+        case .shadow: return "eye"
+        case .active: return held.isEmpty ? "bell" : "bell.badge"
+        }
     }
 }

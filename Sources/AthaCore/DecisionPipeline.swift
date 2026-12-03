@@ -21,7 +21,7 @@ public struct DecisionPipeline: Sendable {
         let start = Date()
         func ms() -> Int { Int(Date().timeIntervalSince(start) * 1000) }
 
-        if settings.paused {
+        if settings.effectiveMode() == .paused {
             return Decision(action: .show, reason: "Atha is paused", source: .paused, latencyMs: ms())
         }
         let rules = RuleEngine(vipSenders: settings.vipSenders, keywords: settings.keywords)

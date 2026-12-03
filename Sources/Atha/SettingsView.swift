@@ -13,7 +13,11 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section("General") {
-                Toggle("Pause Atha (show everything)", isOn: $model.settings.paused)
+                Picker("Mode", selection: $model.settings.mode) {
+                    ForEach(OperatingMode.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                Text("Shadow decides and logs every banner but never hides one. Use it to calibrate in the Review window before switching to Active.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle("Hold everything during meetings", isOn: $model.settings.holdDuringMeetings)
                 Toggle("Treat an external display as presenting", isOn: $model.settings.externalDisplayMeansPresenting)
                 Text("Display mirroring, slide shows, and meeting screen-sharing always count as presenting.")

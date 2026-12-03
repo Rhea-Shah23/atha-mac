@@ -8,8 +8,34 @@ public struct StoredDecision: Identifiable, Sendable, Equatable {
     public var decision: Decision
     public var decidedAt: Date
     public var context: ContextSnapshot?
-    /// +1 / -1, or nil when the user has not rated this decision.
+    /// +1 (right) / -1 (wrong), or nil when the user has not reviewed this decision.
     public var feedback: Int?
+    /// Mode in force when the decision was made (shadow decisions never dismiss).
+    public var mode: OperatingMode
+    /// nil when no dismissal was attempted.
+    public var dismissed: Bool?
+    /// Banner detection to final action, in ms.
+    public var totalMs: Int?
+}
+
+/// Review-window filters.
+public enum DecisionFilter: String, CaseIterable, Sendable {
+    case all, unreviewed, holds, shows, wrong
+    public var label: String {
+        switch self {
+        case .all: return "All"; case .unreviewed: return "Not reviewed"; case .holds: return "Holds"
+        case .shows: return "Shows"; case .wrong: return "Marked wrong"
+        }
+    }
+    var sql: String {
+        switch self {
+        case .all: return "1=1"
+        case .unreviewed: return "f.rating IS NULL"
+        case .holds: return "d.action = 'hold'"
+        case .shows: return "d.action = 'show'"
+        case .wrong: return "f.rating = -1"
+        }
+    }
 }
 
 public enum StoreError: Error, CustomStringConvertible {
@@ -74,6 +100,12 @@ public final class Store: @unchecked Sendable {
     static let migrations: [String] = [
         // 1: window titles used to be stored in the context; they can be page titles, so remove them.
         "UPDATE decisions SET context_json = json_remove(context_json, '$.windowTitle') WHERE context_json IS NOT NULL;",
+        // 2: shadow mode. Decisions before this were all made in active mode.
+        """
+        ALTER TABLE decisions ADD COLUMN mode TEXT NOT NULL DEFAULT 'active';
+        ALTER TABLE decisions ADD COLUMN dismissed INTEGER;
+        ALTER TABLE decisions ADD COLUMN total_ms INTEGER;
+        """,
     ]
 
     public var schemaVersion: Int { (try? queue.sync { try scalarInt("PRAGMA user_version") }) ?? 0 }
@@ -100,21 +132,24 @@ public final class Store: @unchecked Sendable {
     // MARK: writes
 
     @discardableResult
-    public func record(_ n: NotificationItem, decision d: Decision, context: ContextSnapshot?, at date: Date = Date()) throws -> Int64 {
-        try queue.sync {
+    public func record(_ n: NotificationItem, decision d: Decision, context: ContextSnapshot?, mode: OperatingMode = .active,
+                       dismissed: Bool? = nil, totalMs: Int? = nil, at date: Date = Date()) throws -> Int64 {
+        let status: NotificationStatus = d.action == .show ? .shown : (mode == .active ? .held : .wouldHold)
+        return try queue.sync {
             try execLocked("BEGIN")
             do {
                 try run("""
                 INSERT OR REPLACE INTO notifications (id, banner_id, received_at, source_app, app, title, subtitle, body,
                     time_sensitive, status) VALUES (?,?,?,?,?,?,?,?,?,?)
                 """, [n.id.uuidString, n.bannerID, n.receivedAt.timeIntervalSince1970, n.sourceApp, n.app, n.title,
-                      n.subtitle, n.body, n.timeSensitive ? 1 : 0, (d.action == .hold ? NotificationStatus.held : .shown).rawValue])
+                      n.subtitle, n.body, n.timeSensitive ? 1 : 0, status.rawValue])
                 let ctx = context.flatMap { try? String(decoding: JSONEncoder().encode($0), as: UTF8.self) }
                 try run("""
                 INSERT INTO decisions (notification_id, decided_at, action, importance, reason, source, provider, model,
-                    latency_ms, context_json) VALUES (?,?,?,?,?,?,?,?,?,?)
+                    latency_ms, context_json, mode, dismissed, total_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """, [n.id.uuidString, date.timeIntervalSince1970, d.action.rawValue, d.importance, d.reason,
-                      d.source.rawValue, d.provider, d.model, d.latencyMs, ctx])
+                      d.source.rawValue, d.provider, d.model, d.latencyMs, ctx, mode.rawValue,
+                      dismissed.map { $0 ? 1 : 0 }, totalMs])
                 let id = sqlite3_last_insert_rowid(db)
                 try execLocked("COMMIT")
                 return id
@@ -158,6 +193,9 @@ public final class Store: @unchecked Sendable {
 
     public func held() throws -> [StoredDecision] { try decisions(where: "n.status = 'held'", limit: 500) }
     public func recent(limit: Int = 200) throws -> [StoredDecision] { try decisions(where: "1=1", limit: limit) }
+    public func decisions(_ filter: DecisionFilter, limit: Int = 500) throws -> [StoredDecision] {
+        try decisions(where: filter.sql, limit: limit)
+    }
     public func heldCount() throws -> Int {
         try queue.sync { try scalarInt("SELECT COUNT(*) FROM notifications WHERE status = 'held'") }
     }
@@ -167,7 +205,7 @@ public final class Store: @unchecked Sendable {
             let sql = """
             SELECT d.id, n.id, n.banner_id, n.received_at, n.source_app, n.app, n.title, n.subtitle, n.body,
                    n.time_sensitive, n.status, d.decided_at, d.action, d.importance, d.reason, d.source, d.provider,
-                   d.model, d.latency_ms, d.context_json, f.rating
+                   d.model, d.latency_ms, d.context_json, f.rating, d.mode, d.dismissed, d.total_ms
             FROM decisions d JOIN notifications n ON n.id = d.notification_id
             LEFT JOIN feedback f ON f.decision_id = d.id
             WHERE \(clause) AND d.id = (SELECT MAX(id) FROM decisions WHERE notification_id = n.id)
@@ -193,7 +231,10 @@ public final class Store: @unchecked Sendable {
                                           status: NotificationStatus(rawValue: text(s, 10)) ?? .shown, decision: d,
                                           decidedAt: Date(timeIntervalSince1970: sqlite3_column_double(s, 11)),
                                           context: ctx,
-                                          feedback: sqlite3_column_type(s, 20) == SQLITE_NULL ? nil : Int(sqlite3_column_int(s, 20))))
+                                          feedback: optInt(s, 20),
+                                          mode: OperatingMode(rawValue: text(s, 21)) ?? .active,
+                                          dismissed: optInt(s, 22).map { $0 != 0 },
+                                          totalMs: optInt(s, 23)))
             }
             return out
         }
@@ -233,6 +274,9 @@ public final class Store: @unchecked Sendable {
     }
 
     private func text(_ s: OpaquePointer, _ i: Int32) -> String { optText(s, i) ?? "" }
+    private func optInt(_ s: OpaquePointer, _ i: Int32) -> Int? {
+        sqlite3_column_type(s, i) == SQLITE_NULL ? nil : Int(sqlite3_column_int64(s, i))
+    }
     private func optText(_ s: OpaquePointer, _ i: Int32) -> String? {
         guard let c = sqlite3_column_text(s, i) else { return nil }
         return String(cString: c)

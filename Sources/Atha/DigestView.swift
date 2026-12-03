@@ -73,7 +73,7 @@ struct DecisionRow: View {
         let n = d.notification
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
-                ActionBadge(d: d)
+                DecisionBadge(d: d)
                 Text(n.app).font(.caption).foregroundStyle(.secondary)
                 if !n.title.isEmpty { Text(n.title).bold().lineLimit(1) }
                 Spacer()
@@ -104,19 +104,6 @@ struct DecisionRow: View {
         s += " · \(d.decision.source.rawValue)"
         if d.decision.latencyMs > 0 { s += " · \(d.decision.latencyMs) ms" }
         return s
-    }
-}
-
-struct ActionBadge: View {
-    let d: StoredDecision
-    var body: some View {
-        let (label, color): (String, Color) = switch (d.decision.action, d.status) {
-        case (.hold, .released): ("RELEASED", .blue)
-        case (.hold, _): ("HELD", .orange)
-        case (.show, _): ("SHOWN", .green)
-        }
-        Text(label).font(.caption2.bold()).padding(.horizontal, 5).padding(.vertical, 1)
-            .background(color.opacity(0.2), in: Capsule()).foregroundStyle(color)
     }
 }
 

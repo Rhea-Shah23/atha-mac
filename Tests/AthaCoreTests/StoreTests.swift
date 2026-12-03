@@ -46,27 +46,33 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(try store.recent().map(\.notification.body), ["fresh"])
     }
 
-    func testMigrationsRunAndScrubWindowTitles() throws {
+    func testMigrationsUpgradeAV0DatabaseAndScrubWindowTitles() throws {
         let path = FileManager.default.temporaryDirectory.appendingPathComponent("atha-migrate-\(UUID()).sqlite").path
         defer { try? FileManager.default.removeItem(atPath: path) }
-        do {
-            let s = try Store(path: path)
-            XCTAssertEqual(s.schemaVersion, Store.migrations.count)
-        }
-        // Simulate a v0 database row that still carries a window title.
+        // The schema exactly as the MVP shipped it, with a row that still carries a window title.
         var db: OpaquePointer?
         sqlite3_open(path, &db)
-        sqlite3_exec(db, """
-            PRAGMA user_version = 0;
+        XCTAssertEqual(sqlite3_exec(db, """
+            CREATE TABLE notifications (id TEXT PRIMARY KEY, banner_id TEXT NOT NULL, received_at REAL NOT NULL,
+              source_app TEXT NOT NULL, app TEXT NOT NULL, title TEXT NOT NULL, subtitle TEXT NOT NULL, body TEXT NOT NULL,
+              time_sensitive INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, released_at REAL);
+            CREATE TABLE decisions (id INTEGER PRIMARY KEY AUTOINCREMENT, notification_id TEXT NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+              decided_at REAL NOT NULL, action TEXT NOT NULL, importance INTEGER, reason TEXT NOT NULL, source TEXT NOT NULL,
+              provider TEXT, model TEXT, latency_ms INTEGER NOT NULL, context_json TEXT);
+            CREATE TABLE feedback (decision_id INTEGER PRIMARY KEY REFERENCES decisions(id) ON DELETE CASCADE,
+              rating INTEGER NOT NULL CHECK (rating IN (-1, 1)), created_at REAL NOT NULL);
             INSERT INTO notifications VALUES ('n1','b',0,'Chrome','Chrome','t','','b',0,'shown',NULL);
             INSERT INTO decisions (notification_id, decided_at, action, reason, source, latency_ms, context_json)
               VALUES ('n1', 0, 'show', 'r', 'classifier', 1, '{"frontmostApp":"Chrome","windowTitle":"Secret page","externalDisplays":0,"mirrored":false,"hasScreenshot":false,"overridden":false}');
-            """, nil, nil, nil)
+            """, nil, nil, nil), SQLITE_OK)
         sqlite3_close(db)
+
         let s = try Store(path: path)
+        XCTAssertEqual(s.schemaVersion, Store.migrations.count)
         let row = try XCTUnwrap(s.recent().first)
         XCTAssertEqual(row.context?.frontmostApp, "Chrome")
-        XCTAssertEqual(s.schemaVersion, Store.migrations.count)
+        XCTAssertEqual(row.mode, .active, "pre-shadow decisions were made in active mode")
+
         sqlite3_open(path, &db)
         var stmt: OpaquePointer?
         sqlite3_prepare_v2(db, "SELECT context_json FROM decisions", -1, &stmt, nil)
@@ -75,6 +81,9 @@ final class StoreTests: XCTestCase {
         sqlite3_finalize(stmt); sqlite3_close(db)
         XCTAssertFalse(json.contains("windowTitle"))
         XCTAssertFalse(json.contains("Secret page"))
+
+        // Reopening is a no-op.
+        XCTAssertEqual(try Store(path: path).schemaVersion, Store.migrations.count)
     }
 
     func testSpecialCharactersRoundTrip() throws {

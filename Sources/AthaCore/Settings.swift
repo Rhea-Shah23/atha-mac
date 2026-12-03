@@ -5,7 +5,17 @@ public enum ProviderKind: String, Codable, CaseIterable, Sendable {
     public var displayName: String { self == .ollama ? "Local (Ollama)" : "Anthropic API" }
 }
 
+/// Shadow: decide and log every banner but never dismiss (default on first launch, for calibration).
+/// Active: dismiss held banners. Paused: decide nothing, show everything.
+public enum OperatingMode: String, Codable, CaseIterable, Sendable {
+    case shadow, active, paused
+    public var label: String {
+        switch self { case .shadow: return "Shadow"; case .active: return "Active"; case .paused: return "Paused" }
+    }
+}
+
 public struct AppSettings: Codable, Equatable, Sendable {
+    public var mode: OperatingMode = .shadow
     public var provider: ProviderKind = .ollama
     public var ollamaURL: String = "http://localhost:11434"
     public var ollamaModel: String = "llama3.2:3b"
@@ -17,7 +27,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var vipSenders: [String] = []
     public var keywords: [String] = ["urgent", "on-call"]
     public var retentionDays: Int = 7
-    public var paused: Bool = false
     /// Fast-path HOLD while a meeting app is in a call (not only while presenting).
     public var holdDuringMeetings: Bool = true
     /// Many people use an external monitor all day, so this is opt-in. Mirroring always counts.
@@ -41,11 +50,22 @@ public struct AppSettings: Codable, Equatable, Sendable {
         vipSenders = (try? c.decodeIfPresent([String].self, forKey: .vipSenders)) ?? d.vipSenders
         keywords = (try? c.decodeIfPresent([String].self, forKey: .keywords)) ?? d.keywords
         retentionDays = (try? c.decodeIfPresent(Int.self, forKey: .retentionDays)) ?? d.retentionDays
-        paused = (try? c.decodeIfPresent(Bool.self, forKey: .paused)) ?? d.paused
+        if let m = try? c.decodeIfPresent(OperatingMode.self, forKey: .mode) {
+            mode = m
+        } else if let legacy = try? decoder.container(keyedBy: LegacyKeys.self).decodeIfPresent(Bool.self, forKey: .paused), legacy {
+            mode = .paused
+        } else {
+            mode = d.mode
+        }
         holdDuringMeetings = (try? c.decodeIfPresent(Bool.self, forKey: .holdDuringMeetings)) ?? d.holdDuringMeetings
         externalDisplayMeansPresenting = (try? c.decodeIfPresent(Bool.self, forKey: .externalDisplayMeansPresenting)) ?? d.externalDisplayMeansPresenting
         classifierTimeout = min(Self.maxClassifierTimeout, (try? c.decodeIfPresent(Double.self, forKey: .classifierTimeout)) ?? d.classifierTimeout)
     }
+
+    private enum LegacyKeys: String, CodingKey { case paused }
+
+    /// The mode actually in force.
+    public func effectiveMode(now: Date = Date()) -> OperatingMode { mode }
 
     /// Whether a screenshot may be captured and sent for the current provider.
     public var screenshotAllowed: Bool {

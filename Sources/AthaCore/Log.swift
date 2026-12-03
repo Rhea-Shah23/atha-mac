@@ -39,7 +39,8 @@ public final class AthaLog: @unchecked Sendable {
         #endif
     }
 
-    public func decision(_ n: NotificationItem, _ d: Decision, context: ContextSnapshot?, dismissed: Bool?, totalMs: Int? = nil) {
+    public func decision(_ n: NotificationItem, _ d: Decision, context: ContextSnapshot?, dismissed: Bool?, totalMs: Int? = nil,
+                         mode: OperatingMode? = nil) {
         var obj: [String: Any] = [
             "ts": stamp.string(from: Date()), "id": n.id.uuidString, "app": n.app, "source_app": n.sourceApp,
             "text_chars": n.title.count + n.subtitle.count + n.body.count,
@@ -48,9 +49,10 @@ public final class AthaLog: @unchecked Sendable {
         if let i = d.importance { obj["importance"] = i }
         if let p = d.provider { obj["provider"] = p }
         if let m = d.model { obj["model"] = m }
-        if let c = context { obj["mode"] = c.mode.rawValue; obj["frontmost"] = c.frontmostApp ?? "" }
+        if let c = context { obj["context_mode"] = c.mode.rawValue; obj["frontmost"] = c.frontmostApp ?? "" }
         if let dismissed { obj["dismissed"] = dismissed }
         if let totalMs { obj["detect_to_done_ms"] = totalMs }
+        if let mode { obj["mode"] = mode.rawValue }
         guard let data = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]) else { return }
         queue.async { [decisionHandle] in decisionHandle?.write(data + Data("\n".utf8)) }
     }
