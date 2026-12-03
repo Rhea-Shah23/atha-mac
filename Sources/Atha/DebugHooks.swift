@@ -42,6 +42,42 @@ enum DebugHooks {
             write(["state=\(f.state.rawValue) score=\(String(format: "%.2f", f.score)) candidate=\(f.candidate.rawValue)",
                    "calendar=\(model.sampler.calendar.status) macFocus=\(model.sampler.macFocus.status) focused=\(model.sampler.macFocus.isFocused().map { "\($0)" } ?? "unavailable") calendarNow=\(model.sampler.calendar.snapshot())",
                    "sample: front=\(model.sampler.lastSample?.frontmostBundleID ?? "-") appCat=\(model.sampler.lastSample?.appCategory.rawValue ?? "-") tabCat=\(model.sampler.lastSample?.tabCategory?.rawValue ?? "-") private=\(model.sampler.lastSample?.privateWindow ?? false) idle=\(Int(model.sampler.lastSample?.secondsSinceInput ?? -1))"])
+        case "sampler-stop": model.sampler.stop(); write(["sampler stopped"])
+        case "sampler-start": model.sampler.start(); write(["sampler started"])
+        case "monitor-stop": model.debugStopMonitor(); write(["monitor stopped"])
+        case "monitor-start": model.debugStartMonitor(); write(["monitor started"])
+        case "probe-timing":
+            let sampler = model.sampler!
+            DispatchQueue.global().async {
+                func time(_ name: String, _ f: () -> Void) -> String {
+                    let clock = ContinuousClock()
+                    var cpu = rusage(); getrusage(RUSAGE_SELF, &cpu)
+                    let c0 = Double(cpu.ru_utime.tv_sec) + Double(cpu.ru_utime.tv_usec) / 1e6 + Double(cpu.ru_stime.tv_sec) + Double(cpu.ru_stime.tv_usec) / 1e6
+                    let d = clock.measure { for _ in 0..<20 { f() } }
+                    getrusage(RUSAGE_SELF, &cpu)
+                    let c1 = Double(cpu.ru_utime.tv_sec) + Double(cpu.ru_utime.tv_usec) / 1e6 + Double(cpu.ru_stime.tv_sec) + Double(cpu.ru_stime.tv_usec) / 1e6
+                    return String(format: "%@: wall %.2f ms, cpu %.2f ms per call", name, Double(d.components.attoseconds) / 1e16 / 20 + Double(d.components.seconds) * 1000 / 20, (c1 - c0) * 1000 / 20)
+                }
+                let lines = [
+                    time("gatherSignals(light)") { _ = ContextDetector.gatherSignals(includeWindows: false) },
+                    time("gatherSignals(full)") { _ = ContextDetector.gatherSignals(includeWindows: true) },
+                    time("runningApplications") { _ = NSWorkspace.shared.runningApplications.count },
+                    time("micInUse") { _ = ContextDetector.micInUse() },
+                    time("cameraInUse") { _ = ContextDetector.cameraInUse() },
+                    time("displays") { _ = ContextDetector.displays() },
+                    time("macFocus") { _ = sampler.macFocus.isFocused() },
+                    time("calendar(cached)") { _ = sampler.calendar.snapshot() },
+                    time("eventSource x6") { for t in [CGEventType.keyDown, .scrollWheel, .leftMouseDown, .rightMouseDown, .mouseMoved, CGEventType(rawValue: ~0)!] { _ = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: t) } },
+                ]
+                write(lines)
+            }
+        case "login-on": LoginItem.setEnabled(true); write(["login item: \(LoginItem.statusText)"])
+        case "login-off": LoginItem.setEnabled(false); write(["login item: \(LoginItem.statusText)"])
+        case "login-status": write(["login item: \(LoginItem.statusText) agent=\(LoginItem.launchedByAgent) pid=\(ProcessInfo.processInfo.processIdentifier)"])
+        case "setup":
+            Task { await model.setup.refresh(); write(model.setup.items.map { "\($0.id): \($0.status) \($0.detail)" } + ["revoked: \(model.setup.revoked)"]) }
+        case "quit": NSApp.terminate(nil)
+        case "close-windows": NSApp.windows.filter { $0.isVisible && $0.title.contains("Atha") }.forEach { $0.close() }
         case "capture-history":
             model.captureHistoryFixtures { n in write(["captured \(n) history items to \(FixtureCapture.directory.path)"]) }
         default:

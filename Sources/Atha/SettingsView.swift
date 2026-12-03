@@ -49,6 +49,12 @@ struct GeneralSettings: View {
                 Stepper("Keep history for \(model.settings.retentionDays) day\(model.settings.retentionDays == 1 ? "" : "s")",
                         value: $model.settings.retentionDays, in: 1...90)
             }
+            Section("Startup") {
+                Toggle("Open at login and restart if Atha crashes", isOn: Binding(
+                    get: { LoginItem.isEnabled }, set: { LoginItem.setEnabled($0); model.objectWillChange.send() }))
+                Text("Status: \(LoginItem.statusText)").font(.caption).foregroundStyle(.secondary)
+                Button("Show setup checklist") { model.windowRequest = "onboarding" }.controlSize(.small)
+            }
             Section("Hotkeys") {
                 LabeledContent("Pause for 1 hour / resume", value: HotKeys.pauseDisplay)
                 LabeledContent("Release all held", value: HotKeys.releaseDisplay)

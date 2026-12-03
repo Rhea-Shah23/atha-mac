@@ -4,7 +4,9 @@ import SwiftUI
 
 @main
 struct AthaApp: App {
-    @StateObject private var model = AppModel()
+    /// Held, not observed: with @StateObject every published change re-evaluated the whole scene and made
+    /// AppKit redraw the status item every 2 s (most of Atha's idle CPU). Views observe what they show.
+    @State private var model = AppModel()
 
     var body: some Scene {
         MenuBarExtra {
@@ -25,6 +27,10 @@ struct AthaApp: App {
             SignalsView(model: model)
         }
         .defaultSize(width: 900, height: 640)
+        Window("Welcome to Atha", id: "onboarding") {
+            OnboardingView(checker: model.setup)
+        }
+        .windowResizability(.contentSize)
         Window("Atha Settings", id: "settings") {
             SettingsView(model: model)
         }
@@ -34,15 +40,18 @@ struct AthaApp: App {
 
 /// Always on screen, so it doubles as the place where code outside SwiftUI can ask for a window.
 struct MenuBarLabel: View {
-    @ObservedObject var model: AppModel
+    let model: AppModel // not observed: the label redraws only when MenuBarState changes
+    @ObservedObject var state: MenuBarState
     @Environment(\.openWindow) private var openWindow
+
+    init(model: AppModel) { self.model = model; self.state = model.menuBar }
+
     var body: some View {
         HStack(spacing: 3) {
-            Image(systemName: model.menuIcon)
-            Text(model.menuBarText)
+            Image(systemName: state.icon)
+            Text(state.text)
         }
-        .onChange(of: model.windowRequest) { _, id in
-            guard let id else { return }
+        .onReceive(model.$windowRequest.compactMap { $0 }) { id in
             openWindow(id: id)
             NSApp.activate(ignoringOtherApps: true)
             model.windowRequest = nil

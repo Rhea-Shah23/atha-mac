@@ -9,13 +9,16 @@ import ScreenCaptureKit
 /// Gathers raw context signals from the system. Interpretation lives in AthaCore.ContextEvaluator.
 /// All probes are cheap (no permissions beyond Accessibility) except the optional screenshot.
 enum ContextDetector {
-    static func gatherSignals() -> RawContextSignals {
+    /// `includeWindows: false` skips reading the watched apps' window titles (the costly part); callers reuse
+    /// the previous titles instead.
+    static func gatherSignals(includeWindows: Bool = true) -> RawContextSignals {
         let ws = NSWorkspace.shared
         let front = ws.frontmostApplication
         var s = RawContextSignals()
         s.frontmostBundleID = front?.bundleIdentifier
         s.frontmostAppName = front?.localizedName
-        let running = ws.runningApplications
+        // The full app list is only needed with window titles (meeting-app presence); skip it otherwise.
+        let running = includeWindows ? ws.runningApplications : []
         s.runningBundleIDs = Set(running.compactMap(\.bundleIdentifier))
 
         if let front {
@@ -30,7 +33,7 @@ enum ContextDetector {
 
         // Window titles of apps that can tell us about meetings, sharing, or presenting.
         let watched = ContextEvaluator.watchedBundleIDs
-        for app in running where app.bundleIdentifier.map(watched.contains) == true {
+        for app in running where includeWindows && app.bundleIdentifier.map(watched.contains) == true {
             let el = AXUIElementCreateApplication(app.processIdentifier)
             AXUIElementSetMessagingTimeout(el, 0.15)
             for w in (BannerMonitor.attr(el, kAXWindowsAttribute) as? [AXUIElement]) ?? [] {

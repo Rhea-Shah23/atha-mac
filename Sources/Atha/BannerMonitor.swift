@@ -3,8 +3,9 @@ import ApplicationServices
 import AthaCore
 
 /// Watches com.apple.notificationcenterui through Accessibility and reports each new banner once.
-/// Detection uses AX notifications plus a 250 ms poll: the spike showed some banners arrive without
-/// an AXCreated event when the Notification Center window is already on screen.
+/// Detection uses AX notifications plus polling: 250 ms while a Notification Center window is on screen
+/// (the spike showed banners replacing each other can arrive without an AX event), and a 2 s safety
+/// poll otherwise, so the idle cost stays low.
 @MainActor
 final class BannerMonitor {
     nonisolated static let ncBundleID = "com.apple.notificationcenterui"
@@ -55,9 +56,7 @@ final class BannerMonitor {
         } else {
             log.debug("monitor: AXObserverCreate failed; relying on polling")
         }
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.scan() }
-        }
+        setPollInterval(Self.idlePoll)
         // Restart if Notification Center relaunches (new pid).
         if !launchObserverAdded { launchObserverAdded = true; addLaunchObserver() }
         isRunning = true
@@ -74,8 +73,25 @@ final class BannerMonitor {
         }
     }
 
+    static let activePoll: TimeInterval = 0.25
+    static let idlePoll: TimeInterval = 2.0
+    private var pollInterval: TimeInterval = 0
+
+    private func setPollInterval(_ interval: TimeInterval) {
+        guard interval != pollInterval || pollTimer == nil else { return }
+        if pollInterval != 0 { log.debug("monitor: poll every \(interval)s") }
+        pollInterval = interval
+        pollTimer?.invalidate()
+        let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scan() }
+        }
+        t.tolerance = interval * 0.2
+        RunLoop.main.add(t, forMode: .common)
+        pollTimer = t
+    }
+
     func stop() {
-        pollTimer?.invalidate(); pollTimer = nil
+        pollTimer?.invalidate(); pollTimer = nil; pollInterval = 0
         if let observer { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .defaultMode) }
         observer = nil; appElement = nil; isRunning = false
     }
@@ -95,6 +111,8 @@ final class BannerMonitor {
         let windows = (raw as? [AXUIElement]) ?? []
         // Cheap pre-filter: widget windows never hold notifications; only walk Notification Center windows.
         let ncWindows = windows.filter { Self.str($0, kAXSubroleAttribute) == "AXSystemDialog" || Self.str($0, kAXTitleAttribute) == "Notification Center" }
+        // Poll fast only while Notification Center has something on screen.
+        setPollInterval(ncWindows.isEmpty ? Self.idlePoll : Self.activePoll)
         if ncWindows.isEmpty { panelWasOpen = false; return }
 
         let nodes = ncWindows.map { snapshot($0, depth: 0, inNotification: false) }

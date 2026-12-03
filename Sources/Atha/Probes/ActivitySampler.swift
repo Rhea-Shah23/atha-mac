@@ -37,6 +37,13 @@ final class ActivitySampler {
     private var tabReadInFlight = false
     private var tick = 0
     private var asleep = false
+    /// Watched apps' window titles, refreshed every `windowEvery` samples or when the frontmost app changes.
+    private var cachedWindows: [RawContextSignals.Window] = []
+    private var cachedRunning: Set<String> = []
+    private var cachedCamera = false
+    private var cachedMacFocus: Bool?
+    private var lastFront: String?
+    static let windowEvery = 3
 
     init(store: Store?, settings: @escaping () -> AppSettings, provider: @escaping () -> ClassifierProvider?) {
         labeler = DomainLabeler(store: store)
@@ -85,13 +92,19 @@ final class ActivitySampler {
         let externalMeansPresenting = s.externalDisplayMeansPresenting
         let calendar = self.calendar, macFocus = self.macFocus
         let useCalendar = s.activity.calendar
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        let refreshWindows = tick % Self.windowEvery == 1 || front != lastFront
+        lastFront = front
+        let cached = cachedWindows, cachedRunning = self.cachedRunning, cachedCamera = self.cachedCamera
+        let cachedMacFocus = self.cachedMacFocus
         Task {
             let (ctx, front, covers, cal, focusOn, camera) = await Task.detached { () -> (ContextSnapshot, RawContextSignals, Bool, (meeting: Bool, focusBlock: Bool), Bool?, Bool) in
-                let raw = ContextDetector.gatherSignals()
+                var raw = ContextDetector.gatherSignals(includeWindows: refreshWindows)
+                if !refreshWindows { raw.windows = cached; raw.runningBundleIDs = cachedRunning }
                 let ctx = ContextEvaluator.evaluate(raw, externalDisplayMeansPresenting: externalMeansPresenting)
                 return (ctx, raw, raw.frontmostWindowCoversScreen,
                         useCalendar ? calendar.snapshot(now: now) : (false, false),
-                        macFocus.isFocused(), ContextDetector.cameraInUse())
+                        refreshWindows ? macFocus.isFocused() : cachedMacFocus, refreshWindows || raw.micInUse ? ContextDetector.cameraInUse() : cachedCamera)
             }.value
             self.finishSample(at: now, settings: s, ctx: ctx, raw: front, covers: covers, cal: cal, macFocusOn: focusOn, camera: camera)
         }
@@ -141,6 +154,10 @@ final class ActivitySampler {
             macFocusOn: macFocusOn, fullscreenVideo: video)
         lastContext = ctx
         lastSample = sample
+        cachedWindows = raw.windows
+        cachedRunning = raw.runningBundleIDs
+        cachedCamera = camera
+        cachedMacFocus = macFocusOn
         let previousState = estimate.state
         estimate = engine.ingest(sample, override: s.focusOverride)
         timeline.append(TimelinePoint(sample: sample, estimate: estimate))

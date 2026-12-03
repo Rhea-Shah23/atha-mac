@@ -5,8 +5,22 @@ import AthaCore
 import SwiftUI
 @preconcurrency import UserNotifications
 
+/// What the menu bar shows. Kept separate from AppModel and only updated when the visible text or icon
+/// changes: every status item redraw makes AppKit re-snapshot it, which was most of Atha's idle CPU.
+@MainActor
+final class MenuBarState: ObservableObject {
+    @Published private(set) var icon = "bell"
+    @Published private(set) var text = ""
+    func set(icon: String, text: String) {
+        if icon != self.icon { self.icon = icon }
+        if text != self.text { self.text = text }
+    }
+}
+
 @MainActor
 final class AppModel: ObservableObject {
+    let menuBar = MenuBarState()
+    private(set) lazy var setup = SetupChecker(model: self)
     @Published var settings: AppSettings {
         didSet { if settings != oldValue { settingsChanged(from: oldValue) } }
     }
@@ -52,6 +66,7 @@ final class AppModel: ObservableObject {
     static let settingsKey = "settings.v1"
 
     init() {
+        LoginItem.enforceSingleInstance()
         if let data = UserDefaults.standard.data(forKey: Self.settingsKey),
            let s = try? JSONDecoder().decode(AppSettings.self, from: data) {
             settings = s
@@ -80,10 +95,23 @@ final class AppModel: ObservableObject {
                 self.deliverDigest(.meetingEnd)
             }
             self.focus = estimate
+            self.updateMenuBar()
             self.context = Self.merge(self.sampler.lastContext, estimate: estimate, sample: self.sampler.lastSample,
                                       pretend: (self.pretendMeeting, self.pretendPresenting))
         }
         sampler.start()
+        // Re-check every permission on each launch; open onboarding on first run or when something is missing.
+        Task {
+            await setup.refresh()
+            if setup.needsAttention {
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                windowRequest = "onboarding"
+            }
+        }
+        // A sleeping Mac lets the model unload; warm it again on wake so the first decision is fast.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scheduleWarmUp(delay: 3) }
+        }
         UNUserNotificationCenter.current().delegate = notificationDelegate
         notificationDelegate.onOpenDigest = { [weak self] in self?.windowRequest = "digest" }
         DebugHooks.install(model: self)
@@ -129,7 +157,8 @@ final class AppModel: ObservableObject {
             let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
             _ = AXIsProcessTrustedWithOptions(opts)
         }
-        timers.append(Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+        // Permission changes are rare; checking every 10 s keeps idle wakeups down.
+        timers.append(Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkPermissions() }
         })
         timers.append(Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
@@ -153,6 +182,10 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: pipeline
+
+    func debugStopMonitor() { monitor.stop(); debugMonitorStopped = true }
+    func debugStartMonitor() { debugMonitorStopped = false; monitor.start() }
+    private var debugMonitorStopped = false
 
     func captureHistoryFixtures(completion: @escaping (Int) -> Void) {
         FixtureCapture.captureHistory(snapshot: { [weak self] in self?.monitor.snapshotWindows() ?? [] }, completion: completion)
@@ -225,6 +258,7 @@ final class AppModel: ObservableObject {
     func refresh() {
         guard let store else { return }
         held = (try? store.held()) ?? []
+        updateMenuBar()
         recent = (try? store.recent(limit: 150)) ?? []
         if digestVisible { refreshDigestSummary() }
         if reviewVisible { refreshReview() }
@@ -400,6 +434,7 @@ final class AppModel: ObservableObject {
 
     private func tick() {
         now = Date()
+        updateMenuBar()
         if let until = settings.pausedUntil, until <= now {
             settings.pausedUntil = nil
             log.debug("pause: timed pause ended")
@@ -460,6 +495,22 @@ final class AppModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
+    /// Whether the configured classifier answers (for onboarding).
+    func ollamaCheck() async -> (ok: Bool, detail: String) {
+        if settings.provider == .anthropic {
+            return Keychain.anthropicKey() == nil ? (false, "Anthropic selected but no API key") : (true, "Anthropic, \(settings.anthropicModel)")
+        }
+        guard let url = URL(string: settings.ollamaURL)?.appendingPathComponent("api/tags"),
+              let (data, _) = try? await URLSession.shared.data(from: url),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return (false, "Ollama is not running at \(settings.ollamaURL) (brew services start ollama)")
+        }
+        let names = ((obj["models"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String }
+        let model = settings.ollamaModel
+        let found = names.contains(model) || names.contains("\(model):latest")
+        return found ? (true, "Ollama, \(model)") : (false, "Model \(model) not installed (ollama pull \(model))")
+    }
+
     /// Runs one classification on a fixed sample with a neutral context, for the Settings "Test" button.
     func testClassifier() async -> String {
         var s = settings
@@ -478,9 +529,10 @@ final class AppModel: ObservableObject {
             axTrusted = trusted
             log.debug("permissions: Accessibility \(trusted ? "granted" : "revoked")")
         }
-        if trusted && !monitor.isRunning { monitor.start() }
+        if trusted && !monitor.isRunning && !debugMonitorStopped { monitor.start() }
         if !trusted && monitor.isRunning { monitor.stop() }
-        screenRecordingGranted = ContextDetector.screenRecordingGranted
+        // A TCC round trip; only worth it when screenshots are on.
+        if settings.screenshotsEnabled { screenRecordingGranted = ContextDetector.screenRecordingGranted }
     }
 
     func openPrivacyPane(_ anchor: String) {
@@ -524,7 +576,9 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Short text next to the menu bar icon: state and score.
+    func updateMenuBar() { menuBar.set(icon: menuIcon, text: menuBarText) }
+
+    /// Short text next to the menu bar icon: state and score (one decimal, so it changes rarely).
     var menuBarText: String {
         let short: String
         switch focus.state {
@@ -535,7 +589,7 @@ final class AppModel: ObservableObject {
         case .idle: short = "Idle"
         case .neutral: short = ""
         }
-        let score = String(format: "%.2f", focus.score).replacingOccurrences(of: "0.", with: ".")
+        let score = String(format: "%.1f", focus.score).replacingOccurrences(of: "0.", with: ".")
         let held = settings.effectiveMode() == .active && !held.isEmpty ? " · \(held.count)" : ""
         return (short.isEmpty ? score : "\(short) \(score)") + held
     }
