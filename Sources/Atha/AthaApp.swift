@@ -67,7 +67,14 @@ struct MenuBarLabel: View {
 struct MenuPanel: View {
     @ObservedObject var model: AppModel
     @Environment(\.openWindow) private var openWindow
-    @State private var showWhy = false
+    @State private var showWhy: Bool
+    private let showDeveloper: Bool
+
+    init(model: AppModel, expandWhy: Bool = false, showDeveloper: Bool = DevMode.isOn) {
+        self.model = model
+        self.showDeveloper = showDeveloper
+        _showWhy = State(initialValue: expandWhy)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -95,18 +102,19 @@ struct MenuPanel: View {
 
             focusCard
 
-            HStack {
-                Text("Override:").font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 6) {
                 if let o = model.activeOverride {
-                    Text("\(o.kind == .focus ? "Focus" : "Free") until \(o.until.formatted(date: .omitted, time: .shortened))")
+                    Text("Override: \(o.kind == .focus ? "Focus" : "Free") until \(o.until.formatted(date: .omitted, time: .shortened))")
                         .font(.caption)
                     Spacer()
                     Button("Clear") { model.clearOverride() }.controlSize(.small)
                 } else {
+                    Text("Focus for").font(.caption).foregroundStyle(.secondary)
                     ForEach([30, 60, 90], id: \.self) { m in
-                        Button("Focus \(m)m") { model.setOverride(.focus, minutes: m) }.controlSize(.small)
+                        Button("\(m)m") { model.setOverride(.focus, minutes: m) }.controlSize(.small)
                     }
-                    Button("Free 30m") { model.setOverride(.free, minutes: 30) }.controlSize(.small)
+                    Spacer()
+                    Button("I'm free 30m") { model.setOverride(.free, minutes: 30) }.controlSize(.small)
                 }
             }
 
@@ -123,7 +131,7 @@ struct MenuPanel: View {
             row("Signals…", icon: "waveform.path.ecg") { show("signals") }
             row("Weekly stats…", icon: "chart.bar") { show("stats") }
             row("Settings…", icon: "gearshape") { show("settings") }
-            if DevMode.isOn { DeveloperMenu(model: model) }
+            if showDeveloper { DeveloperMenu(model: model) }
             Divider()
             HStack {
                 Text("Classifier: \(model.providerLine)").font(.caption).foregroundStyle(.secondary)

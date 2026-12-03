@@ -6,6 +6,11 @@ import SwiftUI
 struct ReviewView: View {
     @ObservedObject var model: AppModel
     @State private var selection: StoredDecision.ID?
+
+    init(model: AppModel, initialSelection: StoredDecision.ID? = nil) {
+        self.model = model
+        _selection = State(initialValue: initialSelection)
+    }
     @State private var search = ""
 
     private var rows: [StoredDecision] {
@@ -76,8 +81,8 @@ struct ReviewView: View {
             .width(min: 180, ideal: 240)
             TableColumn("Context") { d in Text(contextLine(d)).font(.caption).lineLimit(2) }
                 .width(min: 90, ideal: 120)
-            TableColumn("State") { d in Text(stateLine(d)).font(.caption.monospaced()) }
-                .width(min: 70, ideal: 90)
+            TableColumn("State") { d in Text(stateLine(d)).font(.caption.monospaced()).lineLimit(2) }
+                .width(min: 110, ideal: 150)
             TableColumn("Decision") { d in DecisionBadge(d: d) }
                 .width(min: 80, ideal: 90)
             TableColumn("Reason") { d in Text(d.decision.reason).font(.caption).lineLimit(2).help(d.decision.reason) }

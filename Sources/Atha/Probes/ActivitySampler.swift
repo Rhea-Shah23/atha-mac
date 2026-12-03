@@ -75,6 +75,9 @@ final class ActivitySampler {
 
     func stop() { timer?.invalidate(); timer = nil }
 
+    /// Developer mode: replace the in-memory timeline (synthetic data for screenshots).
+    func debugSetTimeline(_ points: [TimelinePoint]) { timeline = points }
+
     private func setAsleep(_ sleeping: Bool) {
         guard sleeping != asleep else { return }
         asleep = sleeping

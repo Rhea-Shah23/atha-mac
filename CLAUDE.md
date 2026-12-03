@@ -25,7 +25,13 @@ has to be granted again.
 
 Developer mode (`--dev`) enables debug commands posted as distributed notifications
 (`com.atha.mac.debug`, object = command): `state`, `setup`, `browser-read`, `capture-history`,
-`probe-timing`, `sampler-stop/start`, `monitor-stop/start`, `login-on/off/status`, `close-windows`, `quit`.
+`probe-timing`, `sampler-stop/start`, `monitor-stop/start`, `login-on/off/status`, `close-windows`, `quit`,
+and for README images `demo-seed`, `demo-focus`, `render-screenshots` (only with `demoDatabasePath` set).
+
+README screenshots: `scripts/readme-screenshots.sh` points Atha at a throwaway demo database (made-up data,
+`DemoData.swift`; banner monitoring is off while it is active), renders the app's own windows offscreen,
+frames them with `scripts/compose-readme-images.swift`, and restores the normal setup. Never render from
+the real database, and look at every image before committing: the repo is public.
 Output goes to `~/Library/Logs/Atha/debug.txt` (structure and booleans only). A tiny poster:
 `swift -e 'import Foundation; DistributedNotificationCenter.default().postNotificationName(.init("com.atha.mac.debug"), object: "state", userInfo: nil, deliverImmediately: true)'`.
 

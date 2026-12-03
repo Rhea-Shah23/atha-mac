@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import AthaCore
+import SwiftUI
 
 /// Developer mode only: commands posted as a distributed notification, so tests can drive the running app
 /// from a terminal. Output goes to ~/Library/Logs/Atha/debug.txt and holds structure and booleans only:
@@ -78,6 +79,32 @@ enum DebugHooks {
             Task { await model.setup.refresh(); write(model.setup.items.map { "\($0.id): \($0.status) \($0.detail)" } + ["revoked: \(model.setup.revoked)"]) }
         case "quit": NSApp.terminate(nil)
         case "close-windows": NSApp.windows.filter { $0.isVisible && $0.title.contains("Atha") }.forEach { $0.close() }
+        case "demo-seed":
+            guard UserDefaults.standard.string(forKey: "demoDatabasePath") != nil, let store = model.store else {
+                write(["refusing: not running on a demo database"]); return
+            }
+            do { try DemoData.seed(store); model.refresh(); model.refreshLearning(); write(["seeded demo data"]) } catch { write(["seed failed: \(error)"]) }
+        case "demo-focus":
+            let (points, final) = DemoData.timeline()
+            model.debugSetFocus(final)
+            model.sampler.debugSetTimeline(points)
+            write([String(format: "demo focus: %@ %.2f", final.state.rawValue, final.score)])
+        case "render-screenshots":
+            guard UserDefaults.standard.string(forKey: "demoDatabasePath") != nil else { write(["refusing: not running on a demo database"]); return }
+            model.reviewFilter = .all
+            model.refreshReview()
+            let firstHeld = model.reviewRows.first { $0.decision.action == .hold && $0.decision.source == .classifier }?.id
+            model.digestVisible = true
+            let jobs: [ScreenshotRenderer.Job] = [
+                .init(name: "menu-panel", size: nil, width: 360, delay: 1.0, view: AnyView(MenuPanel(model: model, expandWhy: true, showDeveloper: false))),
+                .init(name: "review", size: CGSize(width: 1240, height: 700), width: 0, delay: 1.5,
+                      view: AnyView(ReviewView(model: model, initialSelection: firstHeld))),
+                .init(name: "digest", size: CGSize(width: 760, height: 760), width: 0, delay: 6.0, view: AnyView(DigestView(model: model))),
+                .init(name: "signals", size: CGSize(width: 980, height: 820), width: 0, delay: 2.0, view: AnyView(SignalsView(model: model))),
+                .init(name: "stats", size: CGSize(width: 900, height: 720), width: 0, delay: 2.0, view: AnyView(StatsView(model: model))),
+                .init(name: "thresholds", size: CGSize(width: 620, height: 520), width: 0, delay: 1.0, view: AnyView(ThresholdSettings(model: model))),
+            ]
+            ScreenshotRenderer.run(jobs) { names in write(["rendered \(names) to \(ScreenshotRenderer.directory.path)"]) }
         case "capture-history":
             model.captureHistoryFixtures { n in write(["captured \(n) history items to \(FixtureCapture.directory.path)"]) }
         default:

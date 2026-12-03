@@ -73,7 +73,10 @@ final class AppModel: ObservableObject {
         } else {
             settings = AppSettings()
         }
-        let dbPath = FileManager.default.homeDirectoryForCurrentUser
+        // Developer mode can point Atha at a separate demo database (used to render README screenshots
+        // without any real notifications): defaults write com.atha.mac demoDatabasePath /path/demo.sqlite
+        let demoPath = DevMode.isOn ? UserDefaults.standard.string(forKey: "demoDatabasePath") : nil
+        let dbPath = demoPath ?? FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Atha/atha.sqlite").path
         do { store = try Store(path: dbPath) } catch {
             store = nil
@@ -146,12 +149,17 @@ final class AppModel: ObservableObject {
             self?.context = o.context
             self?.refresh()
         }
+        if demoPath != nil {
+            // Demo database (screenshots): never read or record real banners while it is active.
+            log.debug("demo: running on a demo database; banner monitoring is off")
+            demoMode = true
+        }
         monitor.onBanner = { [weak self] c in
             guard let self else { return }
             FixtureCapture.captureLive(c)
             Task { await self.processor.process(c) }
         }
-        if axTrusted {
+        if axTrusted && !demoMode {
             monitor.start()
         } else {
             let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
@@ -183,9 +191,17 @@ final class AppModel: ObservableObject {
 
     // MARK: pipeline
 
+    /// Developer mode: freeze the focus display on a given estimate (for screenshots).
+    func debugSetFocus(_ e: FocusEstimate) {
+        sampler.stop()
+        focus = e
+        updateMenuBar()
+    }
+
     func debugStopMonitor() { monitor.stop(); debugMonitorStopped = true }
     func debugStartMonitor() { debugMonitorStopped = false; monitor.start() }
     private var debugMonitorStopped = false
+    private var demoMode = false
 
     func captureHistoryFixtures(completion: @escaping (Int) -> Void) {
         FixtureCapture.captureHistory(snapshot: { [weak self] in self?.monitor.snapshotWindows() ?? [] }, completion: completion)
@@ -539,7 +555,7 @@ final class AppModel: ObservableObject {
             axTrusted = trusted
             log.debug("permissions: Accessibility \(trusted ? "granted" : "revoked")")
         }
-        if trusted && !monitor.isRunning && !debugMonitorStopped { monitor.start() }
+        if trusted && !monitor.isRunning && !debugMonitorStopped && !demoMode { monitor.start() }
         if !trusted && monitor.isRunning { monitor.stop() }
         // A TCC round trip; only worth it when screenshots are on.
         if settings.screenshotsEnabled { screenRecordingGranted = ContextDetector.screenRecordingGranted }
