@@ -31,9 +31,6 @@ shows what matters, and quietly holds the rest for a digest you read later. On-d
 
 <br>
 
-> [!NOTE]
-> Every screenshot in this README uses made-up demo data rendered by the app itself.
-
 ## Features
 
 - 🧠 **Knows what you're doing.** A focus engine reads on-device signals (frontmost app, browser tab
