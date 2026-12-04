@@ -1,0 +1,9 @@
+node_modules/
+out/
+public/
+src/generated/
+# Raw screen recordings stay local: the repo is public and takes may show private things.
+footage/*
+!footage/README.md
+assets/audio/*
+!assets/audio/README.md

@@ -1,0 +1,24 @@
+{
+  "name": "atha-launch-video",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Atha launch video for X, built with Remotion",
+  "scripts": {
+    "sync": "node scripts/sync-media.mjs",
+    "dev": "node scripts/sync-media.mjs && remotion studio src/index.ts",
+    "render": "scripts/render.sh",
+    "check": "node scripts/sync-media.mjs && tsc --noEmit"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.548",
+    "@remotion/google-fonts": "4.0.548",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.548"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "typescript": "7.0.2"
+  }
+}

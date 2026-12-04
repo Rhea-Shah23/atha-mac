@@ -1,6 +1,12 @@
 # Atha launch video: plan for review
 
-Status: **Phase 1, waiting for your approval.** Nothing is built yet.
+Status: **Approved, with changes (2026-12-04).** Decisions:
+- Hook A.
+- Call to action: the GitHub repo, https://github.com/Rhea-Shah23/atha-mac, and the handle @rheatshah.
+- No Forge 2026 and no user count anywhere in the video or the post.
+- Approved: readable staged test messages, the "Real screen recording" and speed chips, the empty-database swap.
+- Accent color taken from the logo's indigo.
+- Still open: launch date, findings from the 45 interviews (TODO in POST.md).
 
 Target: a 36 second silent-first video for X, real screen footage as the proof, burned-in captions, cut to
 loop back to the hook. Primary format 1080x1350 (4:5), plus 1920x1080 (16:9), and 1080x1080 if it falls out
@@ -21,7 +27,7 @@ Checked against README.md, CLAUDE.md and the source (`DecisionPipeline.swift`, `
 | Held notifications go to a digest, grouped and ranked | `Digest.swift`, Digest window |
 | Runs on your Mac with a local model, by default | Ollama is the default provider. **Only true if you record with Ollama** (see open questions) |
 | Browser tabs are reduced to a domain, logs never contain notification text | Privacy invariants in CLAUDE.md |
-| 125 students surveyed, 45 interviewed, 3rd place at Forge 2026, about 17 early Mac users | Your numbers |
+| 125 students surveyed, 45 interviewed | Your numbers |
 
 Things the video will **not** say: accuracy, time saved, "never misses", "AI that knows you", "open source"
 (the repo has no license yet), "free" or "download now" (install is build-from-source today), any user quote.
@@ -62,8 +68,8 @@ No voiceover. Every line is a caption.
 | 16.0 to 21.0 | What matters | F3: back in VS Code at `Focus .8`, message from a VIP appears and stays | People you pick always get through. So do 2FA codes and calls. |
 | 21.0 to 26.0 | Digest | F4: open the Digest window, slow scroll over grouped items | Everything that waited is in your digest, grouped and ranked. |
 | 26.0 to 30.0 | How it works | F5: click the tray icon, open **Why?**, the signals behind the score | It reads what you're doing, rates each notification, and holds what can wait. Runs on your Mac with a local model. |
-| 30.0 to 33.0 | Proof card | Graphics: three stat lines | Built from 125 student surveys and 45 interviews. 3rd place at Forge 2026. Used by about 17 early Mac users. |
-| 33.0 to 36.0 | Close and CTA | Graphics over a blurred still of F1's first frame, blur clears in the last 0.5 s | **Atha. Notifications that wait for the right moment.** `TODO: link` `TODO: @handle` |
+| 30.0 to 33.0 | Proof card | Graphics: two stat lines | Built from 125 student surveys and 45 interviews. |
+| 33.0 to 36.0 | Close and CTA | Graphics over a blurred still of F1's first frame, blur clears in the last 0.5 s | **Atha. Notifications that wait for the right moment.** github.com/Rhea-Shah23/atha-mac, @rheatshah |
 | 36.0 | Loop | The last frame is F1's first frame, so X's auto-loop lands back on the hook | |
 
 ## 3. Shot list
@@ -194,16 +200,16 @@ Chips (small):
 - On footage scenes, if approved: "Real screen recording"
 
 Stat card (30.0 to 33.0 s):
+> Built from
 > 125 students surveyed
 > 45 interviews
-> 3rd place, Forge 2026
-> About 17 early Mac users
 
 Close card (33.0 to 36.0 s):
 > **Atha**
 > Notifications that wait for the right moment.
-> `TODO: link`
-> `TODO: @handle`
+> For macOS 14 and later
+> github.com/Rhea-Shah23/atha-mac
+> @rheatshah
 
 ## 6. Build notes for Phase 2 (for reference)
 

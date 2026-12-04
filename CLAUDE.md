@@ -79,3 +79,26 @@ Output goes to `~/Library/Logs/Atha/debug.txt` (structure and booleans only). A 
 - Ignore banners whose source app is "Atha" (its own digest and released items).
 - New fixtures must go through `FixtureRedactor` and be reviewed; alias uncommon app names (public repo).
 - Keep system calls in `Sources/Atha` and logic in `AthaCore`, with tests for new rules or heuristics.
+
+## Launch video
+
+`launch-video/` is a separate Remotion (React, TypeScript) project for the X launch video. It is not part of
+the Swift package. Plan, shot list and recording checklist: `launch-video/PLAN.md`; post copy:
+`launch-video/POST.md`.
+
+```sh
+cd launch-video && npm install
+npm run dev                    # Remotion Studio preview (syncs footage first)
+npm run check                  # typecheck
+scripts/render.sh              # out/atha-launch-{4x5,16x9,1x1}.mp4 + out/thumbnail.png, checked against X limits
+scripts/render.sh 4x5          # one format only
+```
+
+- All copy, timing, trims, speed, zoom keys, highlights and blur boxes live in `src/video.config.ts`. Clip
+  times are seconds of the raw recording, positions are fractions of its width and height.
+- Recordings go in `launch-video/footage/` under the names in `footage/README.md`; missing ones render as
+  labeled placeholders. Footage, audio, `public/` and `out/` are git-ignored (public repo).
+- The video only claims what the app does (see PLAN.md). Never animate app behavior: banners, menu bar text
+  and windows must come from real footage. No audio unless a licensed track is in `assets/audio/`.
+- The ending is built to land on the hook's first frame so X's loop is seamless; keep `loopTo` pointing at
+  the first scene.
