@@ -55,7 +55,7 @@ function probe(file) {
   };
 }
 
-const manifest = { footage: {}, audio: {} };
+const manifest = { footage: {}, audio: {}, stills: {} };
 for (const f of mirror(path.join(root, "footage"), path.join(pub, "footage"), VIDEO)) {
   try {
     manifest.footage[f] = probe(path.join(pub, "footage", f));
@@ -69,6 +69,16 @@ for (const f of mirror(path.join(root, "assets", "audio"), path.join(pub, "audio
   } catch (e) {
     console.warn(`sync-media: could not read assets/audio/${f} (${e.message.split("\n")[0]})`);
   }
+}
+// Windows Atha rendered itself from made-up demo data (scripts/readme-screenshots.sh), used as stills.
+manifest.stills = {};
+fs.mkdirSync(path.join(pub, "stills"), { recursive: true });
+for (const f of ["digest.png", "menu-panel.png"]) {
+  const src = path.join(root, "..", "docs", "assets", f);
+  if (!fs.existsSync(src)) continue;
+  fs.copyFileSync(src, path.join(pub, "stills", f));
+  const { width, height } = probe(src);
+  manifest.stills[f] = { width, height };
 }
 fs.mkdirSync(path.join(pub, "brand"), { recursive: true });
 fs.copyFileSync(path.join(root, "assets", "logo.png"), path.join(pub, "brand", "logo.png"));

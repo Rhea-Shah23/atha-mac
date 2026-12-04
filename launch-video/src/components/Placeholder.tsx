@@ -1,11 +1,11 @@
 import React from "react";
 import { AbsoluteFill } from "remotion";
-import type { Clip, Format } from "../types";
+import type { FootageClip, Format } from "../types";
 import { config } from "../video.config";
 import { fontFamily, mono } from "../theme";
 
 /** Stands in for a recording that is not in footage/ yet, and says exactly what to record. */
-export const Placeholder: React.FC<{ clip: Clip; format: Format }> = ({ clip, format }) => {
+export const Placeholder: React.FC<{ clip: FootageClip; format: Format }> = ({ clip, format }) => {
   const u = format.viewport.w / 1080; // scale type with the viewport width
   return (
     <AbsoluteFill

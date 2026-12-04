@@ -1,15 +1,21 @@
+import { SIM_POS } from "./components/SimDesktop";
 import type { VideoConfig } from "./types";
 
-// Everything you see and when you see it lives here: copy, timing, trims, speed, zoom, highlights and
-// blur boxes. Components only read this file. Times inside a clip are seconds of the raw recording.
+// Everything you see and when you see it lives here: copy, timing, camera, highlights and blur boxes.
+// Components only read this file.
 //
-// TODO after recording: every `in`, camera `t`, highlight and position below is a first guess for a
-// Retina recording of the whole screen (banners top right, Atha in the menu bar near the right). Scrub
-// each take in `npm run dev`, then set the real times and positions. Check the logged decision in
-// Atha's Review window before using a take.
+// Three kinds of clip:
+//   sim:     the animated Mac desktop (components/SimDesktop.tsx). It acts out only what Atha does: a held
+//            banner is on screen for about a second and then removed, a shown banner stays, the menu bar
+//            uses the app's own text ("Focus .8 · 1"). Labeled "Simulated" on screen.
+//   still:   a window Atha rendered itself from made-up demo data (docs/assets). Labeled as such.
+//   footage: a real screen recording in footage/ (see PLAN.md). Swap any clip to this kind once you have one;
+//            its times are then seconds of the raw recording.
+// Times in sim and still clips are seconds from the clip start; positions are fractions of the content.
 
-const BANNER = { x: 0.868, y: 0.075, w: 0.25, h: 0.085 }; // a macOS banner, top right
-const MENU_ITEM = { x: 0.83, y: 0.013 }; // Atha's menu bar text, e.g. "Focus .8 · 1"
+const BANNER = SIM_POS.banner; // a banner on the simulated screen, top right
+const MENU_ITEM = SIM_POS.menuItem; // Atha's menu bar text
+const EDITOR_FOCUSED = { front: [{ at: 0, app: "editor" as const }], typing: { from: 0, cps: 9 } };
 
 export const config: VideoConfig = {
   fps: 30,
@@ -20,7 +26,7 @@ export const config: VideoConfig = {
     accent: "#8C8FFF", // the logo's indigo, lifted for contrast on near-black
     panel: "#16161F",
   },
-  chips: { realFootage: "Real screen recording", showSpeed: true },
+  chips: { realFootage: "Real screen recording", still: "Atha's own window · demo data", simulated: "Simulated", showSpeed: true },
   audio: null, // e.g. { file: "track.mp3", volume: 0.6 } once a licensed track is in assets/audio/
   thumbnail: { format: "16x9", atSec: 1.0, width: 1280, height: 720 },
 
@@ -46,126 +52,137 @@ export const config: VideoConfig = {
   ],
 
   scenes: [
-    // 0.0 to 2.0: the hook. The best shot first: a Slack banner lands over VS Code and is gone.
+    // 0.0 to 2.0: the hook. A Slack banner lands over the editor and Atha removes it about a second later.
     {
-      kind: "footage", id: "hook",
+      kind: "screen", id: "hook",
       headline: "My Mac can tell when I'm focused.",
       clips: [{
-        file: "01_hold_vscode.mov", shot: "S1",
-        needs: "VS Code at Focus .7+, casual Slack DM arrives and is held (same take as S3)",
-        in: 14.6, duration: 2.0,
-        camera: [{ t: 14.6, x: 0.86, y: 0.12, zoom: 2.2 }],
-        highlights: [{ from: 16.2, to: 16.6, kind: "ring", ...MENU_ITEM, r: 0.03 }],
-        redactions: [],
+        kind: "sim", shot: "S1", duration: 2.0,
+        sim: {
+          ...EDITOR_FOCUSED,
+          menu: [{ at: 0, text: "Focus .8" }, { at: 1.6, text: "Focus .8 · 1" }],
+          banners: [{ at: 0.3, app: "Slack", sender: "Sam Rivera", body: "anyone want to grab lunch at 1?", heldAfter: 1.0 }],
+        },
+        camera: [{ t: 0, x: 0.86, y: 0.2, zoom: 1.6 }],
+        highlights: [{ from: 1.6, to: 2.0, kind: "box", ...MENU_ITEM }],
       }],
     },
     // 2.0 to 5.0: the problem.
     {
-      kind: "footage", id: "problem",
+      kind: "screen", id: "problem",
       captions: [{ text: "Every ping pulls you out. Do\u00A0Not\u00A0Disturb also hides the ones that matter." }],
       clips: [{
-        file: "01_hold_vscode.mov", shot: "S2",
-        needs: "Typing in VS Code before the banner arrives (same take as S3)",
-        in: 8.0, duration: 3.0,
-        camera: [{ t: 8.0, x: 0.5, y: 0.5, zoom: 1.0 }, { t: 11.0, x: 0.45, y: 0.45, zoom: 1.25 }],
-        redactions: [],
+        kind: "sim", shot: "S2", duration: 3.0,
+        sim: { ...EDITOR_FOCUSED, menu: [{ at: 0, text: "Focus .8" }] },
+        camera: [{ t: 0, x: 0.5, y: 0.5, zoom: 1.0 }, { t: 3.0, x: 0.45, y: 0.42, zoom: 1.25 }],
       }],
     },
     // 5.0 to 10.0: contrast, part 1. Held while coding.
     {
-      kind: "footage", id: "held",
+      kind: "screen", id: "held",
       captions: [{ text: "Deep in code, a casual Slack message *waits*." }],
       clips: [{
-        file: "01_hold_vscode.mov", shot: "S3",
-        needs: "Type in VS Code at Focus .7+; Sam: \"anyone want to grab lunch at 1?\" appears and is gone in about a second",
-        in: 12.0, duration: 5.0,
+        kind: "sim", shot: "S3", duration: 5.0,
+        sim: {
+          ...EDITOR_FOCUSED,
+          menu: [{ at: 0, text: "Focus .8" }, { at: 3.6, text: "Focus .8 · 1" }],
+          banners: [{ at: 2.3, app: "Slack", sender: "Sam Rivera", body: "anyone want to grab lunch at 1?", heldAfter: 1.0 }],
+        },
         camera: [
-          { t: 12.0, x: 0.5, y: 0.5, zoom: 1.0 },
-          { t: 14.5, x: 0.5, y: 0.5, zoom: 1.0 },
-          { t: 15.1, x: 0.86, y: 0.1, zoom: 2.2 },
+          { t: 0, x: 0.5, y: 0.5, zoom: 1.0 },
+          { t: 2.0, x: 0.5, y: 0.5, zoom: 1.0 },
+          { t: 2.5, x: 0.86, y: 0.12, zoom: 2.2 },
         ],
         highlights: [
-          { from: 15.1, to: 16.1, kind: "box", ...BANNER },
-          { from: 16.3, to: 17.0, kind: "ring", ...MENU_ITEM, r: 0.03 },
+          { from: 2.5, to: 3.3, kind: "box", ...BANNER },
+          { from: 3.6, to: 5.0, kind: "box", ...MENU_ITEM },
         ],
-        redactions: [],
       }],
     },
-    // 10.0 to 16.0: contrast, part 2. On a break it flows. The wait for "Free" is cut and labeled.
+    // 10.0 to 16.0: contrast, part 2. On a break it shows. The 20 s Atha needs to call it a break is cut and labeled.
     {
-      kind: "footage", id: "flows",
+      kind: "screen", id: "flows",
       captions: [{ text: "On a break, the same kind of message *comes right through*." }],
       clips: [
         {
-          file: "02_flow_youtube.mov", shot: "S4a",
-          needs: "Cmd-Tab from VS Code to Chrome, YouTube (Creative Commons video) starts playing",
-          in: 0.5, duration: 1.5,
-          camera: [{ t: 0.5, x: 0.5, y: 0.5, zoom: 1.0 }],
-          redactions: [],
+          kind: "sim", shot: "S4a", duration: 1.5,
+          sim: {
+            front: [{ at: 0, app: "editor" }, { at: 0.5, app: "browser" }],
+            menu: [{ at: 0, text: "Focus .8 · 1" }],
+          },
+          camera: [{ t: 0, x: 0.5, y: 0.5, zoom: 1.0 }],
         },
         {
-          file: "02_flow_youtube.mov", shot: "S4b",
-          needs: "Menu bar reads Free; Sam: \"lunch at 1? going to the place on 5th\" appears and stays",
-          in: 32.0, duration: 4.5, chip: "30 s later",
+          // About 30 s on the video: the state has switched to Free and the score has eased down to about .4.
+          kind: "sim", shot: "S4b", duration: 4.5, chip: "30 s later",
+          sim: {
+            front: [{ at: 0, app: "browser" }],
+            menu: [{ at: 0, text: "Free .4 · 1" }],
+            banners: [{ at: 1.3, app: "Slack", sender: "Sam Rivera", body: "lunch at 1? going to the place on 5th" }],
+          },
           camera: [
-            { t: 32.0, x: 0.8, y: 0.1, zoom: 2.0 },
-            { t: 33.2, x: 0.8, y: 0.1, zoom: 2.0 },
-            { t: 33.8, x: 0.86, y: 0.12, zoom: 2.2 },
+            { t: 0, x: 0.9, y: 0.1, zoom: 2.0 },
+            { t: 1.3, x: 0.9, y: 0.1, zoom: 2.0 },
+            { t: 1.8, x: 0.86, y: 0.12, zoom: 2.2 },
           ],
           highlights: [
-            { from: 32.2, to: 33.3, kind: "ring", ...MENU_ITEM, r: 0.03 },
-            { from: 33.8, to: 36.5, kind: "box", ...BANNER },
+            { from: 0.2, to: 1.2, kind: "box", ...MENU_ITEM },
+            { from: 1.8, to: 4.5, kind: "box", ...BANNER },
           ],
-          redactions: [],
         },
       ],
     },
-    // 16.0 to 21.0: what matters gets through.
+    // 16.0 to 21.0: what matters gets through, even in deep focus.
     {
-      kind: "footage", id: "vip",
+      kind: "screen", id: "vip",
       captions: [{ text: "People you pick *always get through*. So do 2FA codes and calls." }],
       clips: [{
-        file: "03_vip_shows.mov", shot: "S5",
-        needs: "VS Code at Focus .7+; VIP Jordan: \"Can you hop on a call in 5?\" appears and stays",
-        in: 10.0, duration: 5.0,
+        kind: "sim", shot: "S5", duration: 5.0,
+        sim: {
+          ...EDITOR_FOCUSED,
+          menu: [{ at: 0, text: "Focus .8 · 1" }],
+          banners: [{ at: 1.3, app: "Slack", sender: "Jordan Lee", body: "Can you hop on a call in 5?" }],
+        },
         camera: [
-          { t: 10.0, x: 0.5, y: 0.5, zoom: 1.0 },
-          { t: 11.2, x: 0.5, y: 0.5, zoom: 1.0 },
-          { t: 11.8, x: 0.86, y: 0.12, zoom: 2.2 },
+          { t: 0, x: 0.5, y: 0.5, zoom: 1.0 },
+          { t: 1.1, x: 0.5, y: 0.5, zoom: 1.0 },
+          { t: 1.6, x: 0.86, y: 0.12, zoom: 2.2 },
         ],
-        highlights: [{ from: 11.8, to: 15.0, kind: "box", ...BANNER }],
-        redactions: [],
+        highlights: [{ from: 1.7, to: 5.0, kind: "box", ...BANNER }],
       }],
     },
-    // 21.0 to 26.0: the digest.
+    // 21.0 to 26.0: the digest, as Atha renders it.
     {
-      kind: "footage", id: "digest",
+      kind: "screen", id: "digest",
       captions: [{ text: "Everything that waited is in your *digest*, grouped and ranked." }],
       clips: [{
-        file: "04_digest.mov", shot: "S6",
-        needs: "Open the Digest from the menu bar panel, scroll slowly over the held test messages",
-        in: 2.0, duration: 5.0,
-        camera: [{ t: 2.0, x: 0.5, y: 0.45, zoom: 1.15 }, { t: 7.0, x: 0.5, y: 0.42, zoom: 1.35 }],
-        redactions: [],
+        kind: "still", shot: "S6", duration: 5.0, image: "digest.png",
+        camera: [
+          { t: 0, x: 0.33, y: 0.26, zoom: 1.8 },
+          { t: 2.2, x: 0.35, y: 0.28, zoom: 1.75 },
+          { t: 2.9, x: 0.36, y: 0.55, zoom: 1.6 },
+        ],
+        highlights: [{ from: 3.1, to: 5.0, kind: "box", x: 0.358, y: 0.56, w: 0.55, h: 0.03 }],
       }],
     },
-    // 26.0 to 30.0: how it works, over the real Why? breakdown.
+    // 26.0 to 30.0: how it works, over Atha's menu panel: the signals behind the score, then the local model.
     {
-      kind: "footage", id: "how",
+      kind: "screen", id: "how",
       captions: [
         { text: "It reads what you're doing, rates each notification, and holds what can wait.", from: 0, to: 2.2 },
         { text: "Runs on your Mac with a *local model*.", from: 2.2 },
       ],
       clips: [{
-        file: "05_why_panel.mov", shot: "S7",
-        needs: "Click the Atha tray icon, click Why?, hold still 3 s on the signal breakdown",
-        in: 1.0, duration: 4.0,
-        camera: [{ t: 1.0, x: 0.8, y: 0.2, zoom: 1.8 }, { t: 2.2, x: 0.82, y: 0.32, zoom: 1.9 }],
-        highlights: [
-          { from: 1.1, to: 1.6, kind: "click", ...MENU_ITEM, r: 0.02 },
-          { from: 2.0, to: 2.5, kind: "click", x: 0.8, y: 0.25, r: 0.02 },
+        kind: "still", shot: "S7", duration: 4.0, image: "menu-panel.png",
+        camera: [
+          { t: 0, x: 0.5, y: 0.35, zoom: 1.45 },
+          { t: 1.9, x: 0.5, y: 0.36, zoom: 1.5 },
+          { t: 2.4, x: 0.42, y: 0.86, zoom: 1.6 },
         ],
-        redactions: [],
+        highlights: [
+          { from: 0.3, to: 2.0, kind: "box", x: 0.5, y: 0.392, w: 0.66, h: 0.205 },
+          { from: 2.4, to: 4.0, kind: "box", x: 0.3, y: 0.882, w: 0.31, h: 0.03 },
+        ],
       }],
     },
     // 30.0 to 33.0: proof card. Only numbers that can be backed up.

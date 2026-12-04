@@ -1,5 +1,5 @@
 import React from "react";
-import { AbsoluteFill, Composition, Freeze, Still } from "remotion";
+import { AbsoluteFill, Composition, Freeze } from "remotion";
 import { LaunchVideo } from "./components/LaunchVideo";
 import { mediaManifest } from "./media";
 import { configWarnings, getFormat, sec, totalFrames } from "./timeline";
@@ -34,6 +34,14 @@ export const Root: React.FC = () => (
         defaultProps={{ format: f.id }}
       />
     ))}
-    <Still id="Thumbnail" component={Thumbnail} width={config.thumbnail.width} height={config.thumbnail.height} />
+    {/* Full length, not a <Still>: a one-frame composition would cut the scenes inside the freeze short. */}
+    <Composition
+      id="Thumbnail"
+      component={Thumbnail}
+      durationInFrames={totalFrames}
+      fps={config.fps}
+      width={config.thumbnail.width}
+      height={config.thumbnail.height}
+    />
   </>
 );

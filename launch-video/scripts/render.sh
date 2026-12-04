@@ -14,7 +14,7 @@ for f in "${formats[@]}"; do
   echo "Rendering Launch-$f..."
   npx remotion render src/index.ts "Launch-$f" "out/atha-launch-$f.mp4" --codec=h264 --crf=18 --log=error
 done
-npx remotion still src/index.ts Thumbnail out/thumbnail.png --log=error
+npx remotion still src/index.ts Thumbnail out/thumbnail.png --frame=0 --log=error
 
 echo
 echo "file                         size      length  frame       fps   codec"

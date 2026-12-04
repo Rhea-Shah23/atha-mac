@@ -1,18 +1,46 @@
 import React from "react";
-import { AbsoluteFill, Freeze, OffthreadVideo, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, Freeze, Img, OffthreadVideo, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { cameraAt, placement } from "../camera";
-import { footageInfo } from "../media";
-import type { Clip, Format, Highlight, Redaction } from "../types";
+import { footageInfo, stillInfo } from "../media";
+import type { Clip, FootageClip, Format, Highlight, Redaction, SimClip, StillClip } from "../types";
 import { config } from "../video.config";
 import { Chip } from "./Chip";
 import { Placeholder } from "./Placeholder";
+import { SIM_SIZE, SimDesktop } from "./SimDesktop";
 
-/** One trimmed piece of a screen recording inside the viewport, with camera, highlights, blur boxes and chips. */
+/** One clip inside the viewport: a real recording, a screenshot Atha rendered, or the simulated desktop. */
 export const ClipView: React.FC<{ clip: Clip; format: Format }> = ({ clip, format }) => {
+  if (clip.kind === "sim") return <SimClipView clip={clip} format={format} />;
+  if (clip.kind === "still") return <StillClipView clip={clip} format={format} />;
+  return <FootageClipView clip={clip} format={format} />;
+};
+
+const SimClipView: React.FC<{ clip: SimClip; format: Format }> = ({ clip, format }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  return (
+    <Stage clip={clip} format={format} src={SIM_SIZE} t={frame / fps} speed={1} label={config.chips.simulated}>
+      <SimDesktop clip={clip} />
+    </Stage>
+  );
+};
+
+const StillClipView: React.FC<{ clip: StillClip; format: Format }> = ({ clip, format }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const info = stillInfo(clip.image);
+  if (!info) throw new Error(`docs/assets/${clip.image} is missing or unreadable`);
+  return (
+    <Stage clip={clip} format={format} src={info} t={frame / fps} speed={1} label={config.chips.still} background={config.colors.background}>
+      <Img src={staticFile(`stills/${clip.image}`)} style={{ width: info.width, height: info.height, display: "block" }} />
+    </Stage>
+  );
+};
+
+const FootageClipView: React.FC<{ clip: FootageClip; format: Format }> = ({ clip, format }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const info = footageInfo(clip.file);
-  const view = format.viewport;
   if (!info) return <Placeholder clip={clip} format={format} />;
 
   const speed = clip.speed ?? 1;
@@ -24,10 +52,6 @@ export const ClipView: React.FC<{ clip: Clip; format: Format }> = ({ clip, forma
   );
   const playableFrames = Math.max(1, Math.floor(playable * fps));
   const f = Math.min(frame, playableFrames - 1);
-  const srcT = clip.in + (f / fps) * speed; // seconds in the raw recording
-  const cam = cameraAt(clip.camera, srcT);
-  const { scale, left, top } = placement(cam, info, view);
-
   const video = (
     <OffthreadVideo
       src={staticFile(`footage/${clip.file}`)}
@@ -37,28 +61,42 @@ export const ClipView: React.FC<{ clip: Clip; format: Format }> = ({ clip, forma
       style={{ width: info.width, height: info.height, display: "block" }}
     />
   );
+  return (
+    <Stage clip={clip} format={format} src={info} t={clip.in + (f / fps) * speed} speed={speed} label={config.chips.realFootage}>
+      {frame < playableFrames ? video : <Freeze frame={playableFrames - 1}>{video}</Freeze>}
+    </Stage>
+  );
+};
 
+/** Puts content of a given size in the viewport under the camera, with highlights, blur boxes and chips.
+ *  `t` is the clip's own clock: raw-recording seconds for footage, seconds from the clip start otherwise. */
+const Stage: React.FC<{
+  clip: Clip; format: Format; src: { width: number; height: number }; t: number; speed: number;
+  label: string | null; background?: string; children: React.ReactNode;
+}> = ({ clip, format, src, t, speed, label, background, children }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const { scale, left, top } = placement(cameraAt(clip.camera, t), src, format.viewport);
   const chips: string[] = [];
   if (config.chips.showSpeed && speed !== 1) chips.push(`${speed}x`);
-
   return (
-    <AbsoluteFill style={{ overflow: "hidden", backgroundColor: "#000" }}>
+    <AbsoluteFill style={{ overflow: "hidden", backgroundColor: background ?? "#000" }}>
       <div
         style={{
-          position: "absolute", left: 0, top: 0, width: info.width, height: info.height,
+          position: "absolute", left: 0, top: 0, width: src.width, height: src.height,
           transform: `translate(${left}px, ${top}px) scale(${scale})`, transformOrigin: "0 0",
         }}
       >
-        {frame < playableFrames ? video : <Freeze frame={playableFrames - 1}>{video}</Freeze>}
-        {(clip.redactions ?? []).filter((r) => active(r, srcT)).map((r, i) => (
-          <RedactionBox key={i} r={r} src={info} scale={scale} />
+        {children}
+        {(clip.redactions ?? []).filter((r) => active(r, t)).map((r, i) => (
+          <RedactionBox key={i} r={r} src={src} scale={scale} />
         ))}
-        {(clip.highlights ?? []).filter((h) => srcT >= h.from && srcT <= h.to).map((h, i) => (
-          <HighlightMark key={i} h={h} src={info} scale={scale} age={(srcT - h.from) / speed} />
+        {(clip.highlights ?? []).filter((h) => t >= h.from && t <= h.to).map((h, i) => (
+          <HighlightMark key={i} h={h} src={src} scale={scale} age={(t - h.from) / speed} />
         ))}
       </div>
       <div style={{ position: "absolute", left: chipInset(format), top: chipInset(format), display: "flex", gap: 12 }}>
-        {config.chips.realFootage ? <Chip format={format} dot>{config.chips.realFootage}</Chip> : null}
+        {label ? <Chip format={format} dot={clip.kind === "footage"}>{label}</Chip> : null}
         {chips.map((c) => <Chip key={c} format={format}>{c}</Chip>)}
         {clip.chip && frame < 1.5 * fps ? <Chip format={format} accent>{clip.chip}</Chip> : null}
       </div>

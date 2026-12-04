@@ -14,7 +14,7 @@ export const LaunchVideo: React.FC<LaunchVideoProps> = ({ format: id }) => {
     <AbsoluteFill style={{ backgroundColor: config.colors.background }}>
       {timeline.map(({ scene, from, frames }) => (
         <Sequence key={scene.id} name={scene.id} from={from} durationInFrames={frames}>
-          {scene.kind === "footage" ? <FootageSceneView scene={scene} format={format} />
+          {scene.kind === "screen" ? <FootageSceneView scene={scene} format={format} />
             : scene.kind === "stats" ? <StatsSceneView scene={scene} format={format} />
             : <CloseSceneView scene={scene} format={format} />}
         </Sequence>

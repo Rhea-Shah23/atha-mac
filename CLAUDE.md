@@ -96,9 +96,12 @@ scripts/render.sh 4x5          # one format only
 
 - All copy, timing, trims, speed, zoom keys, highlights and blur boxes live in `src/video.config.ts`. Clip
   times are seconds of the raw recording, positions are fractions of its width and height.
-- Recordings go in `launch-video/footage/` under the names in `footage/README.md`; missing ones render as
-  labeled placeholders. Footage, audio, `public/` and `out/` are git-ignored (public repo).
-- The video only claims what the app does (see PLAN.md). Never animate app behavior: banners, menu bar text
-  and windows must come from real footage. No audio unless a licensed track is in `assets/audio/`.
+- Clips are `sim` (an animated desktop in `src/components/SimDesktop.tsx`, labeled "Simulated"), `still`
+  (Atha's own windows from `docs/assets`, demo data, labeled as such) or `footage` (a real recording in
+  `launch-video/footage/`; missing files render as placeholders). Footage, audio, `public/` and `out/` are
+  git-ignored (public repo).
+- The video only claims what the app does (see PLAN.md). Simulated shots must act out real behavior (held
+  banner gone after about a second, the app's menu bar format, real timings) and keep their on-screen label.
+  No audio unless a licensed track is in `assets/audio/`.
 - The ending is built to land on the hook's first frame so X's loop is seamless; keep `loopTo` pointing at
   the first scene.

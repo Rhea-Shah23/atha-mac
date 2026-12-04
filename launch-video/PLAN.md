@@ -8,6 +8,19 @@ Status: **Approved, with changes (2026-12-04).** Decisions:
 - Accent color taken from the logo's indigo.
 - Still open: launch date, findings from the 45 interviews (TODO in POST.md).
 
+**Change, 2026-12-04: no screen recording.** You chose not to record, so the video is built without footage:
+- The banner shots (held while coding, shown on a break, a VIP getting through) are a **simulated Mac
+  desktop** (`src/components/SimDesktop.tsx`) that acts out only what the code does: a held banner is on
+  screen for about a second and then removed, a shown banner stays, the menu bar text is the app's own format,
+  and "30 s later" on a break the state is Free with the score eased to about .4 (20 s hysteresis, 45 s
+  smoothing). These shots carry a "Simulated" label on screen.
+- The Digest and "how it works" shots are **Atha's own windows**, rendered by the app from made-up demo data
+  (`docs/assets/digest.png`, `menu-panel.png`, from `scripts/readme-screenshots.sh`), labeled
+  "Atha's own window · demo data".
+- This replaces the "real footage is the proof" rule and the "Real screen recording" chip. The recording
+  checklist below is kept in case you want to swap any shot for a real take later: change that clip to
+  `kind: "footage"` in `src/video.config.ts`.
+
 Target: a 36 second silent-first video for X, real screen footage as the proof, burned-in captions, cut to
 loop back to the hook. Primary format 1080x1350 (4:5), plus 1920x1080 (16:9), and 1080x1080 if it falls out
 for free.

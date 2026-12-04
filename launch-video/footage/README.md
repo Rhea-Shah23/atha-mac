@@ -1,5 +1,9 @@
 # Footage
 
+Optional. The current cut needs no recordings: banner shots are simulated and the Digest and panel shots
+are Atha's own windows. To use a real take instead, put it here and change that clip to `kind: "footage"`
+in `src/video.config.ts` (fields: `file`, `needs`, `in`, optional `out` and `speed`).
+
 Put the screen recordings here with exactly these names (see `../PLAN.md` for what each take needs).
 Anything missing renders as a labeled placeholder, so the video always previews.
 

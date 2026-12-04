@@ -67,12 +67,14 @@ Post this right after the main post, as the first reply.
 
 ## Alt text for the video
 
-> Screen recording of Atha on a Mac: a casual Slack message is held while coding in VS Code, a similar one shows during YouTube, a message from a chosen contact gets through, and held messages wait in a digest.
+> Simulated demo of Atha on a Mac: a casual Slack message is held while coding, a similar one shows during a YouTube video, a message from a chosen contact gets through, then Atha's digest and focus panel.
 
 ## Posting checklist
 
 - [ ] Fill in the interview post (4/5) or drop it and renumber the thread.
 - [ ] Watch the final render on your phone with the sound off: every line readable, nothing private on screen.
+- [ ] The banner shots are simulated and labeled "Simulated" on screen. Don't call the video a screen
+      recording anywhere, and if someone asks, say it's a simulation of what the app does.
 - [ ] Post from the desktop site or app, upload `out/atha-launch-4x5.mp4` natively (not a link), and add the alt text.
 - [ ] Reply right away with the link (first reply), then post the thread under it.
 - [ ] Pin the post to your profile.

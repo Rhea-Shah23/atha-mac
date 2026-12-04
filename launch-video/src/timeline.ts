@@ -4,7 +4,7 @@ import { config } from "./video.config";
 export const sec = (s: number) => Math.round(s * config.fps);
 
 export function sceneFrames(scene: Scene): number {
-  if (scene.kind === "footage") return scene.clips.reduce((n, c) => n + sec(c.duration), 0);
+  if (scene.kind === "screen") return scene.clips.reduce((n, c) => n + sec(c.duration), 0);
   return sec(scene.duration);
 }
 
@@ -30,7 +30,7 @@ export function getFormat(id: FormatId): Format {
 
 export function footageScene(id: string): FootageScene {
   const s = config.scenes.find((x) => x.id === id);
-  if (!s || s.kind !== "footage") throw new Error(`loopTo "${id}" must name a footage scene`);
+  if (!s || s.kind !== "screen") throw new Error(`loopTo "${id}" must name a screen scene`);
   return s;
 }
 
@@ -40,12 +40,13 @@ export function configWarnings(media: { footage: Record<string, { duration: numb
   const total = totalFrames / config.fps;
   if (total < 25 || total > 40) w.push(`Total length ${total.toFixed(1)} s is outside the planned 25 to 40 s.`);
   for (const s of config.scenes) {
-    if (s.kind !== "footage") continue;
+    if (s.kind !== "screen") continue;
     const len = sceneFrames(s) / config.fps;
     for (const c of s.captions ?? []) {
       if ((c.to ?? len) > len + 0.01) w.push(`${s.id}: caption "${c.text.slice(0, 30)}" ends after the scene.`);
     }
     for (const c of s.clips) {
+      if (c.kind !== "footage") continue;
       const info = media.footage[c.file];
       if (!info) { w.push(`${s.id}/${c.shot}: footage/${c.file} is missing, rendering a placeholder.`); continue; }
       const needed = c.in + c.duration * (c.speed ?? 1);
