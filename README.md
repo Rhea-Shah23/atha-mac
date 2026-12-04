@@ -161,6 +161,8 @@ if it ever crashes.
 
 1. **Days 1–3: Shadow mode.** Use your Mac normally. Once a day, open **Review**, filter
    *Not reviewed*, and mark decisions right or wrong.
+   When a banner shows that should have waited, press <kbd>⌃⌥⌘W</kbd> right away, or mark it ✗ under
+   **Recent** in the menu bar panel.
 2. **Check Stats.** When you agree with most holds (around 85%) and nothing important was ever held, switch to
    **Active**.
 3. **Read the digest** at lunch and at the end of the day, and accept threshold suggestions that match your
@@ -212,6 +214,7 @@ to dismissal. Export as JSON.
 |---|---|
 | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>P</kbd> | Pause for 1 hour, or resume |
 | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>R</kbd> | Release everything held |
+| <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>W</kbd> | "That last one was wrong": marks the latest shown notification wrong and, in Active mode, hides it into the digest if it's still on screen |
 
 These work from any app.
 

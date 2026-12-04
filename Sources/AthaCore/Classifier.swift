@@ -28,9 +28,8 @@ public enum ClassifierError: Error, CustomStringConvertible {
 
 public enum ClassifierPrompt {
     public static let system = """
-    You rate macOS notifications for one person. Rate how important the notification is on an absolute \
-    scale, independent of what they are doing; the app compares your rating with a threshold that rises \
-    with their focus.
+    You rate macOS notifications for one person. Rate how important the notification itself is on an \
+    absolute scale. The app decides separately whether that is enough to interrupt them right now.
 
     Importance scale:
     0-2  junk: promotions, marketing, sales, newsletters, social media likes/follows, recommendations
@@ -57,7 +56,8 @@ public enum ClassifierPrompt {
 
     Set "related_to_current_task" to true only when the notification is clearly about what they are doing \
     right now (for example a CI failure or code review while they are coding). Otherwise false.
-    "action" is your own view: "show" if importance meets the threshold given, else "hold".
+    Being in a meeting or in deep focus never makes a message more urgent: ordinary chat stays 3-6 even then.
+    "action": "show" if you would interrupt them for it right now, else "hold".
 
     Reply with ONLY a JSON object, no prose and no code fence:
     {"action": "show" or "hold", "importance": integer 0-10, "related_to_current_task": true or false, "reason": "<one short sentence>"}
@@ -71,7 +71,9 @@ public enum ClassifierPrompt {
         if n.timeSensitive { lines.append("- Marked time-sensitive by the app") }
         lines.append("")
         lines.append("Context: \(context.promptDescription)")
-        if let threshold { lines.append("Threshold to show right now: importance \(threshold)") }
+        // The threshold is deliberately not shown: the 3B model anchored on it and rated casual messages
+        // during meetings exactly at the meeting threshold (9). `threshold` is kept for the record.
+        _ = threshold
         if context.hasScreenshot { lines.append("A screenshot of the frontmost window is attached.") }
         return lines.joined(separator: "\n")
     }

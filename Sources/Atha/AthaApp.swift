@@ -118,6 +118,24 @@ struct MenuPanel: View {
                 }
             }
 
+            if !model.latest.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("Recent").font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Text("Wrong call? Mark it ✗, or press \(HotKeys.wrongDisplay)").font(.caption2).foregroundStyle(.secondary)
+                    }
+                    ForEach(model.latest) { d in
+                        HStack(spacing: 6) {
+                            DecisionBadge(d: d)
+                            Text("\(d.notification.app) · \([d.notification.title, d.notification.body].first { !$0.isEmpty } ?? "")")
+                                .font(.caption).lineLimit(1)
+                            Spacer()
+                            MarkButtons(model: model, d: d)
+                        }
+                    }
+                }
+            }
             Divider()
             row(model.pausedUntil.map { "Resume now (paused until \($0.formatted(date: .omitted, time: .shortened)))" } ?? "Pause for 1 hour",
                 shortcut: HotKeys.pauseDisplay, icon: "pause.circle") { model.togglePauseOneHour() }

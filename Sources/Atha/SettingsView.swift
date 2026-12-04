@@ -58,6 +58,7 @@ struct GeneralSettings: View {
             Section("Hotkeys") {
                 LabeledContent("Pause for 1 hour / resume", value: HotKeys.pauseDisplay)
                 LabeledContent("Release all held", value: HotKeys.releaseDisplay)
+                LabeledContent("That last one was wrong (hide it if still on screen)", value: HotKeys.wrongDisplay)
             }
         }
         .formStyle(.grouped)

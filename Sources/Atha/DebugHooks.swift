@@ -78,6 +78,7 @@ enum DebugHooks {
         case "setup":
             Task { await model.setup.refresh(); write(model.setup.items.map { "\($0.id): \($0.status) \($0.detail)" } + ["revoked: \(model.setup.revoked)"]) }
         case "quit": NSApp.terminate(nil)
+        case "mark-latest-wrong": model.markLatestShownWrong(); write(["marked latest shown wrong"])
         case "close-windows": NSApp.windows.filter { $0.isVisible && $0.title.contains("Atha") }.forEach { $0.close() }
         case "demo-seed":
             guard UserDefaults.standard.string(forKey: "demoDatabasePath") != nil, let store = model.store else {

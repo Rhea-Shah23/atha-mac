@@ -20,6 +20,7 @@ final class HotKeys {
     static let modifiers = UInt32(controlKey | optionKey | cmdKey)
     static let pauseDisplay = "⌃⌥⌘P"
     static let releaseDisplay = "⌃⌥⌘R"
+    static let wrongDisplay = "⌃⌥⌘W"
 
     func register(_ bindings: [Binding]) {
         if handler == nil {

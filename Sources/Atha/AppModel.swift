@@ -11,9 +11,17 @@ import SwiftUI
 final class MenuBarState: ObservableObject {
     @Published private(set) var icon = "bell"
     @Published private(set) var text = ""
+    private var flashUntil = Date.distantPast
     func set(icon: String, text: String) {
+        guard Date() >= flashUntil else { return }
         if icon != self.icon { self.icon = icon }
         if text != self.text { self.text = text }
+    }
+    /// Briefly replaces the menu bar text (confirmation for the "that was wrong" hotkey).
+    func flash(icon: String, text: String, seconds: TimeInterval = 3) {
+        flashUntil = .distantPast
+        set(icon: icon, text: text)
+        flashUntil = Date().addingTimeInterval(seconds)
     }
 }
 
@@ -25,6 +33,10 @@ final class AppModel: ObservableObject {
         didSet { if settings != oldValue { settingsChanged(from: oldValue) } }
     }
     @Published private(set) var held: [StoredDecision] = []
+    /// The last few decisions, for marking right/wrong straight from the menu bar panel.
+    @Published private(set) var latest: [StoredDecision] = []
+    /// Banners still known by id, so a wrongly shown one can be hidden after the fact.
+    private var recentBanners: [(decisionID: Int64, candidate: BannerCandidate, at: Date)] = []
     @Published private(set) var recent: [StoredDecision] = []
     @Published private(set) var context: ContextSnapshot?
     @Published private(set) var axTrusted = AXIsProcessTrusted()
@@ -157,7 +169,12 @@ final class AppModel: ObservableObject {
         monitor.onBanner = { [weak self] c in
             guard let self else { return }
             FixtureCapture.captureLive(c)
-            Task { await self.processor.process(c) }
+            Task {
+                if let o = await self.processor.process(c), let id = o.decisionID {
+                    self.recentBanners.append((id, c, Date()))
+                    if self.recentBanners.count > 20 { self.recentBanners.removeFirst(self.recentBanners.count - 20) }
+                }
+            }
         }
         if axTrusted && !demoMode {
             monitor.start()
@@ -178,6 +195,9 @@ final class AppModel: ObservableObject {
             },
             .init(keyCode: UInt32(kVK_ANSI_R), modifiers: HotKeys.modifiers, display: HotKeys.releaseDisplay) { [weak self] in
                 self?.releaseAllHeld()
+            },
+            .init(keyCode: UInt32(kVK_ANSI_W), modifiers: HotKeys.modifiers, display: HotKeys.wrongDisplay) { [weak self] in
+                self?.markLatestShownWrong()
             },
         ])
         timers.append(Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
@@ -274,6 +294,7 @@ final class AppModel: ObservableObject {
     func refresh() {
         guard let store else { return }
         held = (try? store.held()) ?? []
+        latest = (try? store.recent(limit: 3)) ?? []
         updateMenuBar()
         recent = (try? store.recent(limit: 150)) ?? []
         if digestVisible { refreshDigestSummary() }
@@ -469,8 +490,34 @@ final class AppModel: ObservableObject {
         let newValue = d.feedback == rating ? nil : rating // tap again to clear
         try? store?.setFeedback(decisionID: d.id, rating: newValue)
         log.debug("feedback: decision \(d.id) \(d.decision.action.rawValue) \(d.notification.app) -> \(newValue.map(String.init) ?? "cleared")")
+        if newValue == -1, d.decision.action == .show { holdIfStillOnScreen(d) }
         refresh()
         refreshLearning()
+    }
+
+    /// A banner was shown but should have been held. In Active mode, if it is still on screen, close it and
+    /// put it in the digest, which is what should have happened.
+    private func holdIfStillOnScreen(_ d: StoredDecision) {
+        guard settings.effectiveMode() == .active,
+              let entry = recentBanners.last(where: { $0.decisionID == d.id }),
+              Date().timeIntervalSince(entry.at) < 120 else { return }
+        if monitor.dismiss(entry.candidate) {
+            try? store?.setStatus(notificationID: d.notification.id, .held)
+            log.debug("feedback: closed the wrongly shown banner and moved it to the digest (decision \(d.id))")
+        }
+    }
+
+    /// ⌃⌥⌘W: "that last one was wrong". Marks the most recent shown notification (last 10 minutes) as wrong.
+    func markLatestShownWrong() {
+        let cutoff = Date().addingTimeInterval(-600)
+        guard let d = ((try? store?.recent(limit: 20)) ?? nil)?.first(where: {
+            $0.decision.action == .show && $0.decision.source != .paused && $0.notification.receivedAt > cutoff
+        }) else {
+            menuBar.flash(icon: "questionmark.circle", text: "Nothing to mark")
+            return
+        }
+        if d.feedback != -1 { setFeedback(d, rating: -1) }
+        menuBar.flash(icon: "xmark.circle.fill", text: "Marked wrong: \(d.notification.app)")
     }
 
     func refreshStats() {

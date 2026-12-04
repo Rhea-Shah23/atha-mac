@@ -183,7 +183,7 @@ final class ThresholdTests: XCTestCase {
         XCTAssertEqual(deep.thresholdBand, .high)
         XCTAssertTrue(deep.reason.contains("7 < 8"))
         XCTAssertTrue(deepPrompt.contains("Activity state: DEEP_FOCUS"))
-        XCTAssertTrue(deepPrompt.contains("Threshold to show right now: importance 8"))
+        XCTAssertFalse(deepPrompt.contains("Threshold"), "the model must not see the threshold (it anchors on it)")
         XCTAssertTrue(deepPrompt.contains("Focus score: 0.85"))
     }
 

@@ -58,6 +58,29 @@ final class LiveCalibrationTests: XCTestCase {
     }
 }
 
+final class LiveMeetingInflationTests: XCTestCase {
+    /// Casual chat during a meeting must not be rated as urgent (it used to come back as exactly 9).
+    func testCasualChatDuringAMeetingStaysBelowTheMeetingBar() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["ATHA_LIVE_TESTS"] == "1", "set ATHA_LIVE_TESTS=1")
+        let s = AppSettings()
+        let p = OllamaProvider(baseURL: s.ollamaURL, model: s.ollamaModel)
+        var ctx = ContextSnapshot(frontmostApp: "zoom.us", meetingApp: "Zoom"); ctx.focusState = .meetingOrPresenting; ctx.focusScore = 1
+        let casual = [("Messages", "Jordan", "are you coming tonight?"), ("Messages", "Sam", "lol did you see this"),
+                      ("Messages", "Mom", "Dinner at 7?"), ("Discord", "#general", "anyone up for games later?")]
+        var held = 0
+        for (app, who, body) in casual {
+            let d = await DecisionPipeline(settings: s, provider: p).decide(NotificationItem(sourceApp: app, app: app, title: who, body: body), context: ctx)
+            print("meeting: \(app)/\(who) importance=\(d.importance.map(String.init) ?? "-") -> \(d.action)")
+            if d.action == .hold { held += 1 }
+        }
+        let urgent = await DecisionPipeline(settings: s, provider: p).decide(
+            NotificationItem(sourceApp: "Messages", app: "Messages", title: "Riley", body: "I'm locked out of the apartment, can you call me ASAP?"), context: ctx)
+        print("meeting: urgent importance=\(urgent.importance.map(String.init) ?? "-") -> \(urgent.action)")
+        XCTAssertEqual(held, casual.count, "casual chat is held in a meeting")
+        XCTAssertEqual(urgent.action, .show, "a real emergency still gets through")
+    }
+}
+
 final class LiveDigestTests: XCTestCase {
     func testLocalDigestSummary() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["ATHA_LIVE_TESTS"] == "1", "set ATHA_LIVE_TESTS=1")
