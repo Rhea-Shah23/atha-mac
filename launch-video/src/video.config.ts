@@ -34,8 +34,8 @@ export const config: VideoConfig = {
     {
       id: "16x9", composition: "Launch-16x9", width: 1920, height: 1080,
       viewport: { x: 0, y: 0, w: 1920, h: 1080 },
-      captionArea: { x: 180, y: 770, w: 1560, h: 250 }, captionMode: "overlay",
-      captionSize: 54, headlineSize: 76, chipSize: 28, cardScale: 0.86,
+      captionArea: { x: 140, y: 700, w: 1640, h: 320 }, captionMode: "overlay",
+      captionSize: 66, headlineSize: 90, chipSize: 30, cardScale: 1,
     },
     {
       id: "1x1", composition: "Launch-1x1", width: 1080, height: 1080,
