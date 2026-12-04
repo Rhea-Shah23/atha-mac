@@ -1,37 +1,37 @@
 # Atha launch post for X
 
-Every claim here is one the app supports today (see PLAN.md). No hashtags: none of them would help this
-post more than the video does. Character counts follow X's rules (a link counts as 23).
+Upload `out/atha-launch-16x9.mp4` with the main post (or the 9:16 cut, see the checklist). No link in the
+main post: it goes in the first reply. Every claim here is something the app does today.
 
 ## Main post: pick one
 
-Upload the 4:5 file (`out/atha-launch-4x5.mp4`) natively with the post.
+**Version 1**
 
-**Version 1** (straight)
-
-> My Mac can tell when I'm focused.
+> My Mac decides who gets to interrupt me.
 >
-> I built Atha, a menu bar app that holds the notifications that can wait while I'm deep in work, lets them through when I'm on a break, and keeps the rest in a digest.
+> I built Atha: it reads what I'm doing, holds pings that can wait, lets urgent ones through, and digests the rest. On device by default.
 >
-> It runs on your Mac with a local model.
-
-**Version 2** (how it decides)
-
-> My Mac can tell when I'm focused, and it holds my notifications until I'm not.
+> The video is an animation of how it works.
 >
-> Atha sees what I'm doing (coding, a meeting, YouTube), rates each banner from 0 to 10, and decides: show it now, or save it for the digest.
+> Reply with the message you would use to interrupt me.
 
-**Version 3** (against Do Not Disturb)
+**Version 2**
 
-> My Mac can tell when I'm focused.
+> Six pings from a friend. Zero broken focus. One exam change that got through anyway.
 >
-> Do Not Disturb blocks almost everything, so you keep checking anyway. Atha holds only what can wait. Codes, calls and the people you pick always get through.
+> That's Atha, a Mac menu bar app I built after surveying 125 students. The video is an animation of how it works.
 >
-> Everything else waits in a digest.
+> Reply with the message you would use to interrupt me.
+
+**Version 3**
+
+> Do Not Disturb treats "lol" and "exam moved to 2 PM" the same. I wanted something that can tell them apart.
+>
+> Atha holds the noise while I'm focused and hands me a digest later. The video is an animation of how it works.
+>
+> Reply with the message you would use to interrupt me.
 
 ## First reply: the link only
-
-Post this right after the main post, as the first reply.
 
 > https://github.com/Rhea-Shah23/atha-mac
 
@@ -39,49 +39,42 @@ Post this right after the main post, as the first reply.
 
 **1/5: the problem**
 
-> The problem: every ping pulls you out of your work, and Do Not Disturb has no idea what you're doing. Turn it on and you might miss the one message that mattered, so you check anyway.
->
-> I surveyed 125 students and interviewed 45 to understand how this plays out.
+> The problem: one ping is enough to break focus, and Do Not Disturb is a blunt switch. I surveyed 125 students and interviewed 45 to understand how notifications hit them while they study.
 
 **2/5: how it works**
 
-> How it works: Atha reads on-device signals (the app in front, the browser tab's domain, typing rhythm, app switching, meetings, your calendar) and turns them into a focus score.
->
-> Each banner gets an importance from 0 to 10. The deeper your focus, the higher the bar to show it.
+> How it works: Atha reads on-device signals (the app in front, the browser tab's domain, typing rhythm, meetings) and turns them into a focus score. Each notification gets an importance from 0 to 10. The deeper your focus, the higher the bar to show it now.
 
-**3/5: privacy**
+**3/5: what always gets through**
 
-> Privacy: by default it decides on your Mac with a local model through Ollama. Tabs are cut down to a domain the moment they're read, private windows are ignored, and logs never hold notification text. If anything fails, the notification just shows.
+> What always gets through: 2FA codes, calls, calendar events starting soon, people you mark as VIPs, and your keywords. If anything fails or a decision takes longer than 2 seconds, the notification just shows.
 
-**4/5: what the interviews taught me**
+**4/5: privacy**
 
-> TODO: 2 or 3 real findings from the 45 interviews, in your words. A shape that works:
-> "45 interviews taught me ___. The surprise was ___. That's why Atha ___."
-> Do not post this one until it's filled in with what people actually said.
+> Privacy: by default it decides on your Mac with a local model. Browser tabs are cut down to a domain, private windows are ignored, and logs never contain notification text. It starts in Shadow mode, deciding without hiding anything, so you can check its calls first.
 
-**5/5: try it**
+**5/5: where it is (optional, see NOTES.md)**
 
-> It's a macOS 14+ menu bar app. For now you build it from source (Xcode and Ollama). It starts in Shadow mode: it decides and logs but hides nothing, so you can check its calls before you trust it.
->
-> https://github.com/Rhea-Shah23/atha-mac
+> Where it is now: about 17 early Mac users and 3rd place at Forge 2026. It's a macOS 14+ menu bar app you build from source for now. Repo is in the first reply.
+
+TODO, if you want one more post: what the 45 interviews taught you, in your words. I won't write that for you.
 
 ## Alt text for the video
 
-> Simulated demo of Atha on a Mac: a casual Slack message is held while coding, a similar one shows during a YouTube video, a message from a chosen contact gets through, then Atha's digest and focus panel.
+> Animation: a student codes while a friend sends six messages. Atha holds each one and counts it in the menu bar, lets a professor's exam change through, lets a message through during a video break, then shows a digest of the six held messages.
 
-## Posting checklist
+## First-hour plan
 
-- [ ] Fill in the interview post (4/5) or drop it and renumber the thread.
-- [ ] Watch the final render on your phone with the sound off: every line readable, nothing private on screen.
-- [ ] The banner shots are simulated and labeled "Simulated" on screen. Don't call the video a screen
-      recording anywhere, and if someone asks, say it's a simulation of what the app does.
-- [ ] Post from the desktop site or app, upload `out/atha-launch-4x5.mp4` natively (not a link), and add the alt text.
-- [ ] Reply right away with the link (first reply), then post the thread under it.
-- [ ] Pin the post to your profile.
-- [ ] Stay around for the first hour and answer early replies quickly; they decide how far the post travels.
-- [ ] Reply to questions with specifics (how it decides, what stays on the Mac) rather than "thanks!".
-- [ ] When to post (TODO: launch date): for a US college audience, a weekday from Tuesday to Thursday,
-      around 11:00 to 13:00 Eastern, catches East Coast lunch and West Coast mornings. That is a common rule
-      of thumb, not something I measured. Avoid Friday evening and weekends. Note that early to mid
-      December is finals season at many US colleges: the "stay focused" angle fits, but people have less
-      time to scroll, and winter break starts soon after.
+- [ ] The day before, message 5 to 10 real people in your network (classmates you interviewed, early Mac users,
+      friends in your CS classes) with the time it goes live. Ask them to reply with an honest reaction or the
+      message they would use to interrupt you, not just to like it.
+- [ ] No engagement pods, reply rings or paid views.
+- [ ] Post, then reply to yourself right away with the link, then post the thread under it.
+- [ ] Pin the post.
+- [ ] Stay on for the first hour and answer every comment quickly, with specifics (how it decides, what stays
+      on the Mac, what Shadow mode is). Play along with the "interrupt me" replies: say whether Atha would hold
+      it or let it through, and why.
+- [ ] If someone asks whether the video is a screen recording, say plainly that it's an animation of how the
+      app works, and point them to the repo.
+- [ ] Which file: the 16:9 cut plays well everywhere. The 9:16 cut fills more of a phone screen; try it if most
+      of your audience is on mobile.

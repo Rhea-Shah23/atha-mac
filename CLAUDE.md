@@ -82,26 +82,24 @@ Output goes to `~/Library/Logs/Atha/debug.txt` (structure and booleans only). A 
 
 ## Launch video
 
-`launch-video/` is a separate Remotion (React, TypeScript) project for the X launch video. It is not part of
-the Swift package. Plan, shot list and recording checklist: `launch-video/PLAN.md`; post copy:
-`launch-video/POST.md`.
+`launch-video/` is a separate Remotion (React, TypeScript) project for the X launch video, a fully rendered
+animation ("Try to interrupt me"), no footage. Decisions and the truth mapping: `launch-video/NOTES.md`; post
+copy: `launch-video/POST.md`.
 
 ```sh
 cd launch-video && npm install
-npm run dev                    # Remotion Studio preview (syncs footage first)
+npm run dev                    # generate the soundtrack, then Remotion Studio preview
 npm run check                  # typecheck
-scripts/render.sh              # out/atha-launch-{4x5,16x9,1x1}.mp4 + out/thumbnail.png, checked against X limits
-scripts/render.sh 4x5          # one format only
+scripts/render.sh              # out/atha-launch-16x9.mp4, out/atha-launch-9x16.mp4, out/thumbnail.png + ffprobe/loudness report
+scripts/render.sh 16x9         # one format only
+scripts/review.sh 16x9         # contact sheet (every 0.5 s), captions at 390 px, loop check, shot lengths -> out/review/
 ```
 
-- All copy, timing, trims, speed, zoom keys, highlights and blur boxes live in `src/video.config.ts`. Clip
-  times are seconds of the raw recording, positions are fractions of its width and height.
-- Clips are `sim` (an animated desktop in `src/components/SimDesktop.tsx`, labeled "Simulated"), `still`
-  (Atha's own windows from `docs/assets`, demo data, labeled as such) or `footage` (a real recording in
-  `launch-video/footage/`; missing files render as placeholders). Footage, audio, `public/` and `out/` are
-  git-ignored (public repo).
-- The video only claims what the app does (see PLAN.md). Simulated shots must act out real behavior (held
-  banner gone after about a second, the app's menu bar format, real timings) and keep their on-screen label.
-  No audio unless a licensed track is in `assets/audio/`.
-- The ending is built to land on the hook's first frame so X's loop is seamless; keep `loopTo` pointing at
-  the first scene.
+- The whole story is data in `src/story.ts` (messages, decisions, camera keys per format, cursor, captions,
+  sound cues). It has no imports so `scripts/make-audio.ts` (plain Node with type stripping) reads the same
+  timeline. Components in `src/world/` are pure functions of time.
+- Sound is synthesized and loudness-normalized by `scripts/make-audio.ts` into `public/audio/` (git-ignored,
+  regenerated on every render). `out/` is git-ignored too.
+- Only depict real behavior (see NOTES.md): held banners close after about a second, the menu bar format
+  "Focus .8 · 6", thresholds 8+ in deep focus and 3+ on a break, the 20 s state switch, real digest strings.
+  No real brand names or logos. Keep counts consistent and keep the last frame equal to frame 0.

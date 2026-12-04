@@ -1,37 +1,37 @@
-import { Easing, interpolate } from "remotion";
-import type { CameraKey } from "./types";
+import { clamp, lerp, moveP } from "./ease";
+import { CAMERA, type FormatId } from "./story";
+import { OUT, SCREEN } from "./theme";
 
-const ease = Easing.inOut(Easing.cubic);
+export type Cam = { x: number; y: number; w: number };
 
-/** Camera at a time in the raw recording: eased between keys, held before the first and after the last. */
-export function cameraAt(keys: CameraKey[] | undefined, t: number): Omit<CameraKey, "t"> {
-  if (!keys || keys.length === 0) return { x: 0.5, y: 0.5, zoom: 1 };
-  const k = [...keys].sort((a, b) => a.t - b.t);
-  if (t <= k[0].t) return k[0];
-  const last = k[k.length - 1];
-  if (t >= last.t) return last;
-  const i = k.findIndex((key) => key.t > t);
-  const a = k[i - 1];
-  const b = k[i];
-  const p = ease((t - a.t) / (b.t - a.t));
-  return {
-    x: interpolate(p, [0, 1], [a.x, b.x]),
-    y: interpolate(p, [0, 1], [a.y, b.y]),
-    // Zoom moves evenly in perceived size, not in raw scale.
-    zoom: Math.exp(interpolate(p, [0, 1], [Math.log(a.zoom), Math.log(b.zoom)])),
-  };
+/** Camera at time t: cuts jump, moves ease out (expo). Between moves it creeps in a little so no shot is static. */
+export function cameraAt(format: FormatId, t: number): Cam {
+  const keys = CAMERA[format];
+  let cam: Cam = { x: keys[0].x, y: keys[0].y, w: keys[0].w };
+  let settled = keys[0].t;
+  for (const k of keys.slice(1)) {
+    if (t < k.t) break;
+    if (k.cut) {
+      cam = { x: k.x, y: k.y, w: k.w };
+      settled = k.t;
+      continue;
+    }
+    const dur = k.dur ?? 0.5;
+    const p = moveP(t, k.t, dur);
+    cam = { x: lerp(cam.x, k.x, p), y: lerp(cam.y, k.y, p), w: lerp(cam.w, k.w, p) };
+    settled = k.t + dur;
+  }
+  const creep = 1 - 0.022 * clamp((t - settled) / 2.5, 0, 1.4);
+  return { ...cam, w: cam.w * creep };
 }
 
-/** Where the recording sits in the viewport: scale and top-left offset, never showing past an edge. */
-export function placement(cam: Omit<CameraKey, "t">, src: { width: number; height: number }, view: { w: number; h: number }) {
-  const cover = Math.max(view.w / src.width, view.h / src.height);
-  const scale = cover * Math.max(1, cam.zoom);
-  const dw = src.width * scale;
-  const dh = src.height * scale;
-  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-  return {
-    scale,
-    left: clamp(view.w / 2 - cam.x * dw, view.w - dw, 0),
-    top: clamp(view.h / 2 - cam.y * dh, view.h - dh, 0),
-  };
+/** Scale and offset that put the camera's view of the desktop into the output frame, never past an edge. */
+export function framing(format: FormatId, cam: Cam) {
+  const out = OUT[format];
+  const visW = Math.min(cam.w, SCREEN.w, (SCREEN.h * out.width) / out.height);
+  const s = out.width / visW;
+  const visH = out.height / s;
+  const x0 = clamp(cam.x - visW / 2, 0, SCREEN.w - visW);
+  const y0 = clamp(cam.y - visH / 2, 0, SCREEN.h - visH);
+  return { s, tx: -x0 * s, ty: -y0 * s };
 }

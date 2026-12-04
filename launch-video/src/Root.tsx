@@ -1,47 +1,25 @@
 import React from "react";
-import { AbsoluteFill, Composition, Freeze } from "remotion";
-import { LaunchVideo } from "./components/LaunchVideo";
-import { mediaManifest } from "./media";
-import { configWarnings, getFormat, sec, totalFrames } from "./timeline";
-import { config } from "./video.config";
+import { AbsoluteFill, Composition } from "remotion";
+import { Frame } from "./Frame";
+import { Main } from "./Main";
+import { FPS, TOTAL } from "./story";
+import { OUT } from "./theme";
 
-for (const w of configWarnings(mediaManifest)) console.warn(`[launch-video] ${w}`);
+/** The moment used for the 1280x720 thumbnail: Prof. Chen let through, six held. */
+export const THUMB_T = 15.7;
 
-/** The thumbnail: one frame of a format, scaled to the thumbnail size. */
-const Thumbnail: React.FC = () => {
-  const f = getFormat(config.thumbnail.format);
-  const k = config.thumbnail.width / f.width;
-  return (
-    <AbsoluteFill>
-      <div style={{ width: f.width, height: f.height, transform: `scale(${k})`, transformOrigin: "0 0" }}>
-        <Freeze frame={sec(config.thumbnail.atSec)}><LaunchVideo format={f.id} /></Freeze>
-      </div>
-    </AbsoluteFill>
-  );
-};
+const Thumbnail: React.FC = () => (
+  <AbsoluteFill>
+    <div style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, flexShrink: 0, transform: `scale(${1280 / 1920})`, transformOrigin: "0 0" }}>
+      <Frame t={THUMB_T} format="16x9" />
+    </div>
+  </AbsoluteFill>
+);
 
 export const Root: React.FC = () => (
   <>
-    {config.formats.map((f) => (
-      <Composition
-        key={f.id}
-        id={f.composition}
-        component={LaunchVideo}
-        durationInFrames={totalFrames}
-        fps={config.fps}
-        width={f.width}
-        height={f.height}
-        defaultProps={{ format: f.id }}
-      />
-    ))}
-    {/* Full length, not a <Still>: a one-frame composition would cut the scenes inside the freeze short. */}
-    <Composition
-      id="Thumbnail"
-      component={Thumbnail}
-      durationInFrames={totalFrames}
-      fps={config.fps}
-      width={config.thumbnail.width}
-      height={config.thumbnail.height}
-    />
+    <Composition id="Launch-16x9" component={Main} durationInFrames={TOTAL * FPS} fps={FPS} {...OUT["16x9"]} defaultProps={{ format: "16x9" as const, withAudio: true }} />
+    <Composition id="Launch-9x16" component={Main} durationInFrames={TOTAL * FPS} fps={FPS} {...OUT["9x16"]} defaultProps={{ format: "9x16" as const, withAudio: true }} />
+    <Composition id="Thumbnail" component={Thumbnail} durationInFrames={1} fps={FPS} width={1280} height={720} />
   </>
 );

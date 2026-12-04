@@ -10,7 +10,14 @@
     "resolveJsonModule": true,
     "esModuleInterop": true,
     "noUnusedLocals": true,
-    "types": ["node"]
+    "types": [
+      "node"
+    ],
+    "allowImportingTsExtensions": true
   },
-  "include": ["src", "remotion.config.ts"]
+  "include": [
+    "src",
+    "scripts/*.ts",
+    "remotion.config.ts"
+  ]
 }

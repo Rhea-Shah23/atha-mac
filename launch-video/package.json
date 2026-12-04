@@ -4,10 +4,11 @@
   "version": "1.0.0",
   "description": "Atha launch video for X, built with Remotion",
   "scripts": {
-    "sync": "node scripts/sync-media.mjs",
-    "dev": "node scripts/sync-media.mjs && remotion studio src/index.ts",
+    "audio": "node scripts/make-audio.ts",
+    "dev": "node scripts/make-audio.ts && remotion studio src/index.ts",
+    "check": "tsc --noEmit",
     "render": "scripts/render.sh",
-    "check": "node scripts/sync-media.mjs && tsc --noEmit"
+    "review": "scripts/review.sh"
   },
   "dependencies": {
     "@remotion/cli": "4.0.548",
@@ -20,5 +21,6 @@
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "typescript": "7.0.2"
-  }
+  },
+  "type": "module"
 }
