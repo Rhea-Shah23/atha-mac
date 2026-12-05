@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/assets/logo.png" width="112" alt="Atha logo">
 
-# Atha
+
+# Atha <img src="docs/assets/logo.png" width="35" alt="Atha logo">
 
 **Notifications that wait for the right moment.**
 
